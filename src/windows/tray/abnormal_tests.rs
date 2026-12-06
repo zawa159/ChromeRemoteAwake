@@ -43,6 +43,26 @@ fn simulated_abnormal_states_render_and_exit_cleanly() -> io::Result<()> {
     let mut shell = Shell::default();
     let (send, receive) = mpsc::channel();
 
+    let diagnostic = Diagnostic::new(Level::Error, "simulated monitor error");
+    let error_line = diagnostic.line.clone();
+    send.send(Update::Log(diagnostic))
+        .expect("deliver mock log");
+    assert!(shell.drain(window.hwnd, &receive));
+    assert_eq!(read_window(log), error_line);
+
+    shell.report_icon_result(window.hwnd, Err(io::Error::other("simulated tray warning")));
+    let rendered = read_window(log);
+    let warning_line = rendered.lines().last().expect("rendered warning");
+    assert_eq!(&warning_line[20..], "] [WARN] simulated tray warning");
+    assert!(matches!(
+        shell.key(window.hwnd, input, VK_L, true),
+        KeyResult::Handled
+    ));
+    assert!(read_window(log).is_empty());
+    shell.transcript.show_diagnostics();
+    shell.render(window.hwnd);
+    assert_eq!(read_window(log), rendered);
+
     let mut verify = |icon: &mut TrayIcon,
                       state,
                       system_request,

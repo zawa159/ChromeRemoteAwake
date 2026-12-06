@@ -36,9 +36,21 @@ fn invalid_startup_option_reports_help_and_exits() {
     let output = run("help");
     assert!(!output.status.success());
     assert!(output.stdout.is_empty());
-    assert!(
-        String::from_utf8(output.stderr)
-            .unwrap()
-            .contains("See --help.")
-    );
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(stderr.contains("See --help."));
+
+    #[cfg(windows)]
+    {
+        let (timestamp, _) = stderr.split_once("] [ERROR] ").expect("timestamped error");
+        assert_eq!(timestamp.len(), 20);
+        for (index, byte) in timestamp.bytes().enumerate() {
+            match index {
+                0 => assert_eq!(byte, b'['),
+                5 | 8 => assert_eq!(byte, b'-'),
+                11 => assert_eq!(byte, b' '),
+                14 | 17 => assert_eq!(byte, b':'),
+                _ => assert!(byte.is_ascii_digit()),
+            }
+        }
+    }
 }

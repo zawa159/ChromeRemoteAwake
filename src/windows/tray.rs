@@ -18,6 +18,7 @@ use windows_sys::core::w;
 
 use crate::cli::VERSION;
 use crate::cli::interactive::{Command, History, PROMPT, Status, Transcript, completions, help};
+use crate::diagnostics::{Diagnostic, Level};
 
 use super::tray_icon::{IconKind, TrayIcon, application_icon};
 use super::{KernelHandle, Update, check, monitor};
@@ -266,8 +267,7 @@ impl TrayWindow {
                 // Explorer may recreate the notification area during monitoring.
                 // If it is not ready, keep the log and the exit control reachable.
                 if let Err(error) = icon.restore(kind) {
-                    shell.transcript.log(format!("[WARN] {error}"));
-                    shell.render(self.hwnd);
+                    shell.report_icon_result(self.hwnd, Err(error));
                     self.show(input);
                 }
             } else if message.message == REFRESH_ICON_SIZE {
@@ -388,8 +388,8 @@ impl Shell {
         let mut changed = false;
         loop {
             match receiver.try_recv() {
-                Ok(Update::Log(level, message)) => {
-                    self.transcript.log(format!("[{level}] {message}"));
+                Ok(Update::Log(log)) => {
+                    self.transcript.log(log.line);
                     changed = true;
                 }
                 Ok(Update::Status(status)) => self.status = status,
@@ -405,7 +405,8 @@ impl Shell {
 
     fn report_icon_result(&mut self, hwnd: HWND, result: io::Result<()>) {
         if let Err(error) = result {
-            self.transcript.log(format!("[WARN] {error}"));
+            self.transcript
+                .log(Diagnostic::new(Level::Warn, error).line);
             self.render(hwnd);
         }
     }

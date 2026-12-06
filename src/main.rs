@@ -1,6 +1,9 @@
+use std::fmt::Display;
 use std::process::ExitCode;
 
 mod cli;
+#[cfg(windows)]
+mod diagnostics;
 #[cfg(windows)]
 mod windows;
 
@@ -8,7 +11,7 @@ fn main() -> ExitCode {
     let mode = match cli::startup(std::env::args_os().skip(1)) {
         Ok(mode) => mode,
         Err(error) => {
-            eprintln!("[ERROR] {error}");
+            report_error(error);
             return ExitCode::FAILURE;
         }
     };
@@ -25,7 +28,7 @@ fn run(mode: cli::Startup) -> ExitCode {
     let _instance = match windows::single_instance() {
         Ok(instance) => instance,
         Err(error) => {
-            eprintln!("[ERROR] {error}");
+            report_error(error);
             return ExitCode::FAILURE;
         }
     };
@@ -37,7 +40,7 @@ fn run(mode: cli::Startup) -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("[ERROR] {error}");
+            report_error(error);
             ExitCode::FAILURE
         }
     }
@@ -45,6 +48,16 @@ fn run(mode: cli::Startup) -> ExitCode {
 
 #[cfg(not(windows))]
 fn run(_: cli::Startup) -> ExitCode {
-    eprintln!("[ERROR] ChromeRemoteAwake requires Windows.");
+    report_error("ChromeRemoteAwake requires Windows.");
     ExitCode::FAILURE
+}
+
+fn report_error(error: impl Display) {
+    #[cfg(windows)]
+    eprintln!(
+        "{}",
+        diagnostics::Diagnostic::new(diagnostics::Level::Error, error).line
+    );
+    #[cfg(not(windows))]
+    eprintln!("[ERROR] {error}");
 }

@@ -4,12 +4,14 @@ mod power;
 mod tray;
 mod tray_icon;
 
+use std::fmt::Display;
 use std::io;
 use std::ptr::null;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use crate::cli::interactive::Status;
+use crate::diagnostics::{Diagnostic, Level};
 use chrome_remote_awake::power::{Change, SleepPrevention};
 use chrome_remote_awake::state::{HostStatus, State, Tracker, covers_host_start};
 use windows_sys::Win32::Foundation::{
@@ -58,11 +60,10 @@ fn instance_guard(name: PCWSTR) -> io::Result<KernelHandle> {
 pub fn run_console() -> io::Result<()> {
     let stop = ConsoleStop::install()?;
     monitor(&stop.0, |update| {
-        if let Update::Log(level, message) = update {
-            if level == "INFO" {
-                println!("[{level}] {message}");
-            } else {
-                eprintln!("[{level}] {message}");
+        if let Update::Log(log) = update {
+            match log.level {
+                Level::Info => println!("{}", log.line),
+                Level::Warn | Level::Error => eprintln!("{}", log.line),
             }
         }
     })
@@ -73,7 +74,8 @@ pub fn run_tray() -> std::process::ExitCode {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(error) => {
             use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MessageBoxW};
-            let message: Vec<_> = error.to_string().encode_utf16().chain([0]).collect();
+            let log = Diagnostic::new(Level::Error, error);
+            let message: Vec<_> = log.line.encode_utf16().chain([0]).collect();
             // SAFETY: the UTF-16 message and title remain valid until the dialog closes.
             unsafe {
                 MessageBoxW(
@@ -89,7 +91,7 @@ pub fn run_tray() -> std::process::ExitCode {
 }
 
 enum Update {
-    Log(&'static str, String),
+    Log(Diagnostic),
     Status(Status),
 }
 
@@ -100,13 +102,13 @@ fn monitor(stop: &KernelHandle, mut publish: impl FnMut(Update)) -> io::Result<(
         power: SleepPrevention::new(WindowsPowerRequests),
         publish: &mut publish,
     };
-    reporter.log("INFO", "ChromeRemoteAwake started");
+    reporter.log(Level::Info, "ChromeRemoteAwake started");
     let result = supervise(stop, &mut reporter);
     let shutdown = reporter.update_power(State::Unknown);
     if let (Err(_), Err(error)) = (&result, &shutdown) {
-        reporter.log("ERROR", error.to_string());
+        reporter.log(Level::Error, error);
     }
-    reporter.log("INFO", "ChromeRemoteAwake stopped");
+    reporter.log(Level::Info, "ChromeRemoteAwake stopped");
     result.and(shutdown)
 }
 
@@ -288,9 +290,12 @@ struct Reporter<'a> {
 impl Reporter<'_> {
     fn state(&mut self, state: State) -> io::Result<()> {
         match self.last_state {
-            None => self.log("INFO", format!("State: {state:?}")),
+            None => self.log(Level::Info, format_args!("State: {state:?}")),
             Some(previous) if previous != state => {
-                self.log("INFO", format!("State changed: {previous:?} -> {state:?}"));
+                self.log(
+                    Level::Info,
+                    format_args!("State changed: {previous:?} -> {state:?}"),
+                );
             }
             _ => return Ok(()),
         }
@@ -303,19 +308,19 @@ impl Reporter<'_> {
         result
     }
 
-    fn log(&mut self, level: &'static str, message: impl Into<String>) {
-        (self.publish)(Update::Log(level, message.into()));
+    fn log(&mut self, level: Level, message: impl Display) {
+        (self.publish)(Update::Log(Diagnostic::new(level, message)));
     }
 
     fn update_power(&mut self, state: State) -> io::Result<()> {
         match self.power.update(state) {
             Ok(Change::Unchanged) => {}
-            Ok(Change::Enabled) => self.log("INFO", "Sleep prevention enabled"),
-            Ok(Change::Disabled) => self.log("INFO", "Sleep prevention disabled"),
+            Ok(Change::Enabled) => self.log(Level::Info, "Sleep prevention enabled"),
+            Ok(Change::Disabled) => self.log(Level::Info, "Sleep prevention disabled"),
             Err(error) if state == State::Connected => {
                 self.log(
-                    "ERROR",
-                    format!("Sleep prevention could not be enabled: {error}"),
+                    Level::Error,
+                    format_args!("Sleep prevention could not be enabled: {error}"),
                 );
             }
             Err(error) => {
@@ -330,7 +335,7 @@ impl Reporter<'_> {
     fn warn(&mut self, context: &str, error: &io::Error) {
         let message = format!("{context}: {error}");
         if self.last_error.as_ref() != Some(&message) {
-            self.log("WARN", message.clone());
+            self.log(Level::Warn, &message);
             self.last_error = Some(message);
         }
     }

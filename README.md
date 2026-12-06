@@ -1,6 +1,6 @@
 # ChromeRemoteAwake
 
-Chrome Remote Desktop の認証済み接続を Windows 11 上で監視する Rust アプリケーションです。1.0.0 は `Connected` の間だけ、PC 本体の自動スリープを抑止します。
+Chrome Remote Desktop の認証済み接続を Windows 11 上で監視する Rust アプリケーションです。開発版 1.0.1-dev.1 は `Connected` の間だけ、PC 本体の自動スリープを抑止します。
 
 ## 準備と起動
 
@@ -24,6 +24,12 @@ Start-Process .\target\release\chrome-remote-awake.exe
 | `--console` | コンソールで監視。Ctrl+C で電源要求を解除して正常終了 |
 
 ヘルプとバージョン表示では接続監視も電源要求も開始しません。コンソールで確認する場合は PowerShell で `.\target\release\chrome-remote-awake.exe --console` を実行します。どちらの監視モードも起動時と接続状態が変わったときに状態を表示します。同じ Windows セッションでは両モードを合わせて1つだけ監視を起動できます。
+
+診断ログには、生成時点の Windows ローカル日時を秒単位で表示します。ログ画面とコンソールは共通の書式です。
+
+```text
+[2026-12-06 17:00:00] [INFO] ChromeRemoteAwake started
+```
 
 ### 通知領域アイコン
 
@@ -53,7 +59,7 @@ Start-Process .\target\release\chrome-remote-awake.exe
 
 上下キーで直近100件のコマンド履歴をたどり、Tab でコマンド名を補完できます。入力の前後の空白は除去され、空入力は何もしません。不明なコマンドには `help` が案内されます。ログ画面の Ctrl+C は入力をキャンセルし、監視を続けます。
 
-`clear` と Ctrl+L は表示だけをクリアします。直近1,000件の診断ログは実行中メモリに保持され、通知領域メニューの `Show retained diagnostics` から再表示できます。
+`clear` と Ctrl+L は表示だけをクリアします。直近1,000件の診断ログは実行中メモリに保持され、通知領域メニューの `Show retained diagnostics` から再表示できます。再表示でもログ生成時の日時が表示されます。
 
 | 状態 | 意味 |
 | --- | --- |
