@@ -8,8 +8,9 @@
 | RA-04 | 0.2.0 に実装 | SYSTEM 要求の取得・解除と異常時の処理。電源要求一覧を使う再確認が残る |
 | RA-05 | 自動テスト通過・実機確認継続 | 状態遷移、電源制御、Windows の終了と負荷比較 |
 | RA-06 | 名称変更済み・通知確認待ち | ChromeRemoteAwake への名称変更、GitHub の dev 連携、Discord 完了通知の確認 |
-| RA-07 | 自動テスト通過・ユーザー実機確認待ち | タスクトレイ常駐と Linux ライクな CLI |
+| RA-07 | タスクトレイと CLI を確認済み・長時間試験継続 | タスクトレイ常駐と Linux ライクな CLI |
 | RA-08 | ユーザー正常系・異常模擬を確認済み | Lucide の状態別アイコンと EXE リソース |
+| RA-09 | 1.0.0 正式版承認済み・残項目の実機確認継続 | 初回正式版、二重起動防止、配布文書と第三者通知 |
 
 ## RA-01 サブPCでの実機結果（2026-12-06）
 
@@ -115,3 +116,32 @@
 - `Unknown` への遷移で有効な要求を1回解除してハンドルを閉じ、登録失敗時は未登録のハンドルを閉じた。再接続と要求登録成功で緑に戻り、両異常状態から `quit` で正常終了した。模擬処理はテスト時のみコンパイルされる。
 - 通常の自動テスト38件と、操作可能な Windows デスクトップで追加実行したトレイ描画テスト1件が通過。整形、厳格な Clippy、別フォルダでのリリースビルドも通過。
 - 再現コマンドは `cargo test --locked --bin chrome-remote-awake simulated_abnormal_states_render_and_exit_cleanly -- --ignored --nocapture`。
+
+## RA-09 初回正式版 1.0.0（2026-12-06）
+
+### ユーザー実機確認と正式版承認
+
+Windows の画面の自動消灯と自動スリープを、どちらも1分に設定して確認した。
+
+- ChromeRemoteAwake 未起動時は、PC が通常どおり自動スリープした。
+- ChromeRemoteAwake を起動して Chrome Remote Desktop でリモート接続中は、画面だけが消灯し、PC 本体は自動スリープしなかった。
+- タスクトレイアイコンにも問題がないことをユーザーが確認し、1.0.0 の正式版反映を承認した。
+
+### 正式版の自動テスト
+
+- `Cargo.toml` と `Cargo.lock` のアプリの版を 0.2.0 から 1.0.0 に更新した。初回正式版として、Cargo のリリースバージョンに指定の 1.0.0 を使用した。
+- 同じ Windows セッション内でトレイ版とコンソール版に共通の二重起動防止を追加した。ヘルプとバージョンの照会は監視中も使用できる。
+- 変更前の 0.2.0 は通常38件と Windows の異常模擬トレイ描画1件が通過。1.0.0 で `cargo fmt --check`、`cargo clippy --locked --all-targets -- -D warnings`、`cargo test --locked`（39件）、Windows の異常模擬トレイ描画の個別実行（1件）、`cargo build --release --locked` がすべて通過した。
+
+### 正式版 exe の Windows 実行確認
+
+- x64 の release exe を他のファイルのないフォルダーにコピーし、Windows のシステムディレクトリだけを検索パスにして実行した。`--version` と `-V` は `ChromeRemoteAwake 1.0.0`、`--help` と `-h` は使用方法を表示し、いずれも終了コード 0。配布 exe のアイコンリソースは3グループを確認し、テスト実行ファイルでは3グループ計21枚と Lucide ライセンス本文を照合した。
+- Explorer への通知領域アイコン登録とログ画面の表示を確認した。`help`、`status`、`version`、`hide`、再表示、`clear`、`quit` が動作し、`quit` は終了コード 0。トレイ常駐中に両モードの二重起動を、コンソール監視中にトレイ版の二重起動を拒否した。先行プロセス終了後に監視を再起動できた。
+- 接続済みのホストで `Connected` と SYSTEM 要求の登録成功を確認した。コンソール版では専用コンソールから Ctrl+C を送り、API の解除成功ログと終了コード 0 を確認した。PC の電源操作や電源設定変更は行わなかった。
+- PE インポートは Windows 標準 DLL、UCRT、`VCRUNTIME140.dll` だった。実行時に `VCRUNTIME140.dll` が Windows のシステムディレクトリから読み込まれ、アプリの設定・画像・開発用ファイルや Rust 開発環境に依存せずに起動した。
+
+### 配布と継続確認
+
+- [main の正式版コミット c10fb4f](https://github.com/zawa159/ChromeRemoteAwake/commit/c10fb4f08a851ee66a2a72ef96ade0a716dab813) の配布ファイルは exe、利用者向け README、第三者ライセンスの3点。exe は330,240バイト。SHA-256 は `2997d8de21fa6cd6e4e26219d5f221136394cf163658aadf67f92ebe7ad8d66c`。
+- [第三者ライセンス](THIRD_PARTY_LICENSES.txt) に Lucide ISC・Feather MIT、`windows-sys` と `windows-link` の MIT・Apache-2.0、Rust 標準ライブラリとその依存の著作権表示を収録した。`embed-resource` とそのビルド用依存は exe にリンクされない。本体のライセンスは選定待ち。
+- 切断後の実際の自動スリープ、未接続からの起動、長時間常駐、`powercfg /requests` による登録中・切断後・正常終了後・強制終了後の一覧照合は継続確認。この環境で `powercfg /requests` の照合には管理者権限が必要だった。実タスクバーでのテーマ・倍率変更など RA-08 の残項目も継続する。

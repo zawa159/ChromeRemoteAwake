@@ -22,6 +22,13 @@ fn main() -> ExitCode {
 
 #[cfg(windows)]
 fn run(mode: cli::Startup) -> ExitCode {
+    let _instance = match windows::single_instance() {
+        Ok(instance) => instance,
+        Err(error) => {
+            eprintln!("[ERROR] {error}");
+            return ExitCode::FAILURE;
+        }
+    };
     let result = match mode {
         cli::Startup::Console => windows::run_console(),
         cli::Startup::Tray => return windows::run_tray(),

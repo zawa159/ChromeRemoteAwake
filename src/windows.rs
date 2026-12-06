@@ -13,11 +13,14 @@ use crate::cli::interactive::Status;
 use chrome_remote_awake::power::{Change, SleepPrevention};
 use chrome_remote_awake::state::{HostStatus, State, Tracker, covers_host_start};
 use windows_sys::Win32::Foundation::{
-    CloseHandle, HANDLE, INVALID_HANDLE_VALUE, WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT,
+    CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, INVALID_HANDLE_VALUE, SetLastError,
+    WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows_sys::Win32::System::Console::{CTRL_BREAK_EVENT, CTRL_C_EVENT, SetConsoleCtrlHandler};
-use windows_sys::Win32::System::Threading::{CreateEventW, SetEvent, WaitForMultipleObjects};
-use windows_sys::core::BOOL;
+use windows_sys::Win32::System::Threading::{
+    CreateEventW, CreateMutexW, SetEvent, WaitForMultipleObjects,
+};
+use windows_sys::core::{BOOL, PCWSTR, w};
 
 use event_log::{ApplicationLog, Subscription};
 use host::{Host, ServiceControl, ServiceStatus};
@@ -26,6 +29,31 @@ use power::WindowsPowerRequests;
 const RETRY_MS: u32 = 5_000;
 const HEALTH_INTERVAL: Duration = Duration::from_secs(5);
 const LOG_CHECK_INTERVAL: Duration = Duration::from_secs(15);
+
+pub fn single_instance() -> io::Result<KernelHandle> {
+    instance_guard(w!("Local\\ChromeRemoteAwake.Monitor"))
+}
+
+fn instance_guard(name: PCWSTR) -> io::Result<KernelHandle> {
+    // SAFETY: callers supply a NUL-terminated name. Windows keeps the mutex
+    // object alive for as long as our non-inheritable handle is open.
+    let (raw, status) = unsafe {
+        SetLastError(0);
+        let raw = CreateMutexW(null(), 0, name);
+        (raw, GetLastError())
+    };
+    if raw.is_null() {
+        return Err(io::Error::from_raw_os_error(status as i32));
+    }
+    let handle = KernelHandle::new(raw)?;
+    if status == ERROR_ALREADY_EXISTS {
+        return Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            "ChromeRemoteAwake is already running in this Windows session.",
+        ));
+    }
+    Ok(handle)
+}
 
 pub fn run_console() -> io::Result<()> {
     let stop = ConsoleStop::install()?;
@@ -420,6 +448,21 @@ unsafe extern "system" fn console_control(event: u32) -> BOOL {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn instance_guard_blocks_duplicates_until_the_first_instance_exits() -> io::Result<()> {
+        let name: Vec<_> = format!("Local\\ChromeRemoteAwake.Test.{}", std::process::id())
+            .encode_utf16()
+            .chain([0])
+            .collect();
+        let first = instance_guard(name.as_ptr())?;
+        assert!(
+            matches!(instance_guard(name.as_ptr()), Err(error) if error.kind() == io::ErrorKind::AlreadyExists)
+        );
+        drop(first);
+        let _next = instance_guard(name.as_ptr())?;
+        Ok(())
+    }
 
     #[test]
     fn console_stop_signal_takes_precedence_over_log_signal() -> io::Result<()> {

@@ -1,6 +1,6 @@
 # ChromeRemoteAwake
 
-Chrome Remote Desktop の認証済み接続を Windows 11 上で監視する Rust アプリケーションです。開発版 0.2.0 は `Connected` の間だけ、PC 本体の自動スリープを抑止します。
+Chrome Remote Desktop の認証済み接続を Windows 11 上で監視する Rust アプリケーションです。1.0.0 は `Connected` の間だけ、PC 本体の自動スリープを抑止します。
 
 ## 準備と起動
 
@@ -23,7 +23,7 @@ Start-Process .\target\release\chrome-remote-awake.exe
 | `-V`、`--version` | バージョンを表示して終了 |
 | `--console` | コンソールで監視。Ctrl+C で電源要求を解除して正常終了 |
 
-ヘルプとバージョン表示では接続監視も電源要求も開始しません。コンソールで確認する場合は PowerShell で `.\target\release\chrome-remote-awake.exe --console` を実行します。どちらの監視モードも起動時と接続状態が変わったときに状態を表示します。
+ヘルプとバージョン表示では接続監視も電源要求も開始しません。コンソールで確認する場合は PowerShell で `.\target\release\chrome-remote-awake.exe --console` を実行します。どちらの監視モードも起動時と接続状態が変わったときに状態を表示します。同じ Windows セッションでは両モードを合わせて1つだけ監視を起動できます。
 
 ### 通知領域アイコン
 
@@ -33,7 +33,7 @@ Start-Process .\target\release\chrome-remote-awake.exe
 | 接続待機中 | `monitor` | 灰 `#9CA3AF` |
 | 起動直後・状態不明・異常・SYSTEM 要求の登録失敗 | `monitor-x` | 黄 `#EAB308` |
 
-アイコンは透過付きの16・20・24・32・48・64・256pxを EXE に埋め込んでいます。通知領域ではタスクバーの DPI に合わせたサイズを使い、EXE 自体には緑の `monitor-check` が使われます。実行には EXE 単体で足ります。
+アイコンは透過付きの16・20・24・32・48・64・256pxを EXE に埋め込んでいます。通知領域ではタスクバーの DPI に合わせたサイズを使い、EXE 自体には緑の `monitor-check` が使われます。アイコンなどの追加ファイルは不要です。実行には Windows のシステム DLL と Visual C++ v14 の x64 ランタイムを使用します。
 
 素材は [Lucide 公式 SVG（取得時のコミット）](https://github.com/lucide-icons/lucide/tree/2f44fd7ca3943a86f73de4416ab316c8261eb232/icons) を使用し、形状を維持して色と縁取りを加えています。著作権表示と ISC・Feather MIT のライセンス本文は [assets/icons/LICENSE.txt](assets/icons/LICENSE.txt) と EXE リソースに収録しています。
 
@@ -81,6 +81,8 @@ Start-Process .\target\release\chrome-remote-awake.exe
 - Modern Standby のバッテリー駆動時は、Windows がタイムアウト経過後に電源要求を終了する場合があります。手動スリープなどで Windows が取り消した要求は、同じ接続状態のまま再設定しません。
 
 [Microsoft の電源要求 API](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-powersetrequest)
+
+配布ファイルと利用者向けの起動・操作手順は [main ブランチ](https://github.com/zawa159/ChromeRemoteAwake/tree/main) にあります。Rust 依存を含む著作権表示とライセンスは [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt) を参照してください。
 
 ## 開発チェックアウト
 
