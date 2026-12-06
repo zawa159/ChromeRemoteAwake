@@ -1,12 +1,14 @@
 mod event_log;
 mod host;
 mod power;
+mod tray;
 
 use std::io;
 use std::ptr::null;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use crate::cli::interactive::Status;
 use chrome_remote_awake::power::{Change, SleepPrevention};
 use chrome_remote_awake::state::{HostStatus, State, Tracker, covers_host_start};
 use windows_sys::Win32::Foundation::{
@@ -24,24 +26,62 @@ const RETRY_MS: u32 = 5_000;
 const HEALTH_INTERVAL: Duration = Duration::from_secs(5);
 const LOG_CHECK_INTERVAL: Duration = Duration::from_secs(15);
 
-pub fn run() -> io::Result<()> {
+pub fn run_console() -> io::Result<()> {
     let stop = ConsoleStop::install()?;
-    println!("[INFO] ChromeRemoteAwake started");
+    monitor(&stop.0, |update| {
+        if let Update::Log(level, message) = update {
+            if level == "INFO" {
+                println!("[{level}] {message}");
+            } else {
+                eprintln!("[{level}] {message}");
+            }
+        }
+    })
+}
+
+pub fn run_tray() -> std::process::ExitCode {
+    match tray::run() {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(error) => {
+            use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MessageBoxW};
+            let message: Vec<_> = error.to_string().encode_utf16().chain([0]).collect();
+            // SAFETY: the UTF-16 message and title remain valid until the dialog closes.
+            unsafe {
+                MessageBoxW(
+                    std::ptr::null_mut(),
+                    message.as_ptr(),
+                    windows_sys::core::w!("ChromeRemoteAwake"),
+                    MB_ICONERROR,
+                );
+            }
+            std::process::ExitCode::FAILURE
+        }
+    }
+}
+
+enum Update {
+    Log(&'static str, String),
+    Status(Status),
+}
+
+fn monitor(stop: &KernelHandle, mut publish: impl FnMut(Update)) -> io::Result<()> {
     let mut reporter = Reporter {
         last_state: None,
         last_error: None,
         power: SleepPrevention::new(WindowsPowerRequests),
+        publish: &mut publish,
     };
-    let result = supervise(&stop.0, &mut reporter);
+    reporter.log("INFO", "ChromeRemoteAwake started");
+    let result = supervise(stop, &mut reporter);
     let shutdown = reporter.update_power(State::Unknown);
     if let (Err(_), Err(error)) = (&result, &shutdown) {
-        eprintln!("[ERROR] {error}");
+        reporter.log("ERROR", error.to_string());
     }
-    println!("[INFO] ChromeRemoteAwake stopped");
+    reporter.log("INFO", "ChromeRemoteAwake stopped");
     result.and(shutdown)
 }
 
-fn supervise(stop: &KernelHandle, reporter: &mut Reporter) -> io::Result<()> {
+fn supervise(stop: &KernelHandle, reporter: &mut Reporter<'_>) -> io::Result<()> {
     let mut tracker = Tracker::default();
     let mut service_control = None;
 
@@ -124,7 +164,7 @@ fn watch_host(
     service: &ServiceControl,
     host: &Host,
     tracker: &mut Tracker,
-    reporter: &mut Reporter,
+    reporter: &mut Reporter<'_>,
 ) -> Result<WatchEnd, WatchError> {
     let log = ApplicationLog::open()?;
     let before = log.oldest()?;
@@ -194,7 +234,7 @@ fn drain(
     log: &ApplicationLog,
     subscription: &Subscription,
     tracker: &mut Tracker,
-    mut reporter: Option<&mut Reporter>,
+    mut reporter: Option<&mut Reporter<'_>>,
 ) -> Result<(), WatchError> {
     subscription.reset_signal()?;
     while !stop.ready()? {
@@ -209,32 +249,45 @@ fn drain(
     Ok(())
 }
 
-struct Reporter {
+struct Reporter<'a> {
     last_state: Option<State>,
     last_error: Option<String>,
     power: SleepPrevention<WindowsPowerRequests>,
+    publish: &'a mut dyn FnMut(Update),
 }
 
-impl Reporter {
+impl Reporter<'_> {
     fn state(&mut self, state: State) -> io::Result<()> {
         match self.last_state {
-            None => println!("[INFO] State: {state:?}"),
+            None => self.log("INFO", format!("State: {state:?}")),
             Some(previous) if previous != state => {
-                println!("[INFO] State changed: {previous:?} -> {state:?}")
+                self.log("INFO", format!("State changed: {previous:?} -> {state:?}"));
             }
             _ => return Ok(()),
         }
         self.last_state = Some(state);
-        self.update_power(state)
+        let result = self.update_power(state);
+        (self.publish)(Update::Status(Status {
+            connection: state,
+            system_request: self.power.is_active(),
+        }));
+        result
+    }
+
+    fn log(&mut self, level: &'static str, message: impl Into<String>) {
+        (self.publish)(Update::Log(level, message.into()));
     }
 
     fn update_power(&mut self, state: State) -> io::Result<()> {
         match self.power.update(state) {
             Ok(Change::Unchanged) => {}
-            Ok(Change::Enabled) => println!("[INFO] Sleep prevention enabled"),
-            Ok(Change::Disabled) => println!("[INFO] Sleep prevention disabled"),
+            Ok(Change::Enabled) => self.log("INFO", "Sleep prevention enabled"),
+            Ok(Change::Disabled) => self.log("INFO", "Sleep prevention disabled"),
             Err(error) if state == State::Connected => {
-                eprintln!("[ERROR] Sleep prevention could not be enabled: {error}");
+                self.log(
+                    "ERROR",
+                    format!("Sleep prevention could not be enabled: {error}"),
+                );
             }
             Err(error) => {
                 return Err(io::Error::other(format!(
@@ -248,13 +301,17 @@ impl Reporter {
     fn warn(&mut self, context: &str, error: &io::Error) {
         let message = format!("{context}: {error}");
         if self.last_error.as_ref() != Some(&message) {
-            eprintln!("[WARN] {message}");
+            self.log("WARN", message.clone());
             self.last_error = Some(message);
         }
     }
 }
 
 pub struct KernelHandle(HANDLE);
+
+// SAFETY: Windows kernel handles can be used by multiple threads in the same
+// process. A shared borrow keeps the owned handle open for the entire operation.
+unsafe impl Sync for KernelHandle {}
 
 impl KernelHandle {
     fn new(raw: HANDLE) -> io::Result<Self> {

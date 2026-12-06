@@ -8,6 +8,7 @@
 | RA-04 | 0.2.0 に実装 | SYSTEM 要求の取得・解除と異常時の処理。電源要求一覧を使う再確認が残る |
 | RA-05 | 自動テスト通過・実機確認継続 | 状態遷移、電源制御、Windows の終了と負荷比較 |
 | RA-06 | 名称変更済み・通知確認待ち | ChromeRemoteAwake への名称変更、GitHub の dev 連携、Discord 完了通知の確認 |
+| RA-07 | 自動テスト通過・ユーザー実機確認待ち | タスクトレイ常駐と Linux ライクな CLI |
 
 ## RA-01 サブPCでの実機結果（2026-12-06）
 
@@ -87,3 +88,10 @@
 - 改名前後で `cargo fmt --check`、`cargo clippy`、`cargo clippy --locked --all-targets -- -D warnings`、`cargo test --locked`、`cargo build --release --locked` が通過。各25件が成功し、新名称の release 実行ファイルを生成。診断スクリプトの構文と新旧実行ファイル名を含む模擬電源要求3件を確認した。
 - 接続済みの実機で新旧の実行ファイルの初期 `Connected`、SYSTEM 登録・解除ログ、Ctrl+C 終了コード 0 を照合した。`powercfg /requests` の実機照合は権限不足のため未実施。接続・切断と長時間稼働の追加確認は RA-04・RA-05 に記載。
 - 新規 Codex CLI セッションが改名後のディレクトリで完了したことを確認。Discord の自動送信記録は確認できず、VS Code で新規セッションを開始して完了通知を受信できるかは確認待ち。Hook と Webhook の設定は現行のまま。
+
+## RA-07 タスクトレイ常駐と CLI
+
+- 引数なしで常駐し、`--console` で従来のコンソール監視を起動する。ヘルプとバージョン表示では監視を開始しない。ログ画面の `cra>` に7コマンド、履歴100件、Tab 補完、Ctrl+L、入力キャンセルを実装した。診断ログは表示を消去した後もメモリに保持する。0.2.0 の開発版で新規クレートの追加はない。
+- 自動テストは `cargo fmt --check`、`cargo clippy --locked --all-targets -- -D warnings`、`cargo test --locked`、`cargo build --release --locked` が通過。従来の25件と起動・対話操作の追加10件、計35件が成功した。
+- Windows 実機で専用のトレイ試験プロセスを起動し、`Connected` と SYSTEM 要求の表示、補完、履歴、画面クリア、非表示と再表示、`quit` の終了コード 0 を確認した。別の専用コンソールでも Ctrl+C で SYSTEM 要求の解除ログと終了コード 0 を確認した。
+- ユーザーによる実機確認は、通知領域のアイコンと右クリックメニュー、接続・切断中の `status` の変化、常駐中の長時間動作。[CLI の操作手順](README.md#ログ画面の対話コマンド)

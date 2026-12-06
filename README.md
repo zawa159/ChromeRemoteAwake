@@ -1,6 +1,6 @@
 # ChromeRemoteAwake
 
-Chrome Remote Desktop の認証済み接続を Windows 11 上で監視する Rust コンソールアプリケーションです。開発版 0.2.0 は `Connected` の間だけ、PC 本体の自動スリープを抑止します。
+Chrome Remote Desktop の認証済み接続を Windows 11 上で監視する Rust アプリケーションです。開発版 0.2.0 は `Connected` の間だけ、PC 本体の自動スリープを抑止します。
 
 ## 準備と起動
 
@@ -9,10 +9,39 @@ Windows PowerShell でプロジェクトのディレクトリを開きます。�
 ```powershell
 rustup show active-toolchain
 cargo build --release --locked
-.\target\release\chrome-remote-awake.exe
+Start-Process .\target\release\chrome-remote-awake.exe
 ```
 
-起動時に状態を一度表示し、状態が変わるたびに出力します。Ctrl+C で電源要求を解除し、購読と Windows ハンドルを閉じて終了します。
+引数なしで起動すると Windows の通知領域に常駐します。アイコンを選ぶとログ画面を開き、右クリックメニューでも開く、保持している診断ログを表示する、終了する操作ができます。ログ画面の閉じるボタンや `hide` で非表示にしても、監視を続けます。終了するときは `exit`、`quit` または通知領域アイコンの `Exit` を選びます。
+
+### 起動オプション
+
+| 引数 | 動作 |
+| --- | --- |
+| 引数なし | タスクトレイ常駐モードで起動 |
+| `-h`、`--help` | ヘルプを表示して終了 |
+| `-V`、`--version` | バージョンを表示して終了 |
+| `--console` | コンソールで監視。Ctrl+C で電源要求を解除して正常終了 |
+
+ヘルプとバージョン表示では接続監視も電源要求も開始しません。コンソールで確認する場合は PowerShell で `.\target\release\chrome-remote-awake.exe --console` を実行します。どちらの監視モードも起動時と接続状態が変わったときに状態を表示します。
+
+### ログ画面の対話コマンド
+
+プロンプトの `cra>` は ChromeRemoteAwake の略称です。コマンドはハイフンを付けず、小文字で入力します。
+
+| コマンド | 動作 |
+| --- | --- |
+| `help` | コマンド一覧を表示 |
+| `status` | 現在の接続状態と、このアプリの SYSTEM 要求の状態を表示 |
+| `version` | バージョンを表示 |
+| `clear` | 画面表示をクリア |
+| `hide` | 画面を非表示にして監視を継続 |
+| `exit` | 電源要求を解除し、アプリを正常終了 |
+| `quit` | `exit` の別名 |
+
+上下キーで直近100件のコマンド履歴をたどり、Tab でコマンド名を補完できます。入力の前後の空白は除去され、空入力は何もしません。不明なコマンドには `help` が案内されます。ログ画面の Ctrl+C は入力をキャンセルし、監視を続けます。
+
+`clear` と Ctrl+L は表示だけをクリアします。直近1,000件の診断ログは実行中メモリに保持され、通知領域メニューの `Show retained diagnostics` から再表示できます。
 
 | 状態 | 意味 |
 | --- | --- |
@@ -63,6 +92,8 @@ cargo build --release --locked
 
 ## 実機での確認
 
+手順1〜4でコンソールのログを確認する場合は、実行ファイルに `--console` を付けて起動します。
+
 1. 別端末から切断済みの状態でホストPC上の実行ファイルを起動し、初回状態を控えます。履歴を追える場合は `Idle`、根拠が不足する場合は `Unknown` です。
 2. 監視を動かしたまま別端末から接続し、`Connected` が出ることを確認します。切断後は `Idle` へ戻るかを確認します。切断前の履歴が欠けているときは `Unknown` を表示します。短い間隔と長めの間隔で2～3回繰り返します。
 3. 一度 Ctrl+C で終了します。別端末から接続したままホスト側で再起動し、履歴が残っていれば初回から `Connected` になることを確認します。その後、別端末から切断します。
@@ -72,7 +103,7 @@ cargo build --release --locked
 
 ホストPCをリモート操作できる場合は、そのセッション内で以下を行えます。ChromeRemoteAwake 自体は標準ユーザーの PowerShell で1つだけ実行します。`powercfg /requests` に必要な管理者 PowerShell は確認用に使います。
 
-1. 接続した状態で `.\target\release\chrome-remote-awake.exe` を起動します。`State: Connected` と `Sleep prevention enabled` の後、管理者 PowerShell で `& .\tools\ChromeRemoteAwake-PowerRequests.ps1 -Expected Present` を実行します。対象 EXE の `SYSTEM=1 Other=0` が期待値です。
+1. 接続した状態で `.\target\release\chrome-remote-awake.exe --console` を起動します。`State: Connected` と `Sleep prevention enabled` の後、管理者 PowerShell で `& .\tools\ChromeRemoteAwake-PowerRequests.ps1 -Expected Present` を実行します。対象 EXE の `SYSTEM=1 Other=0` が期待値です。
 2. 切断し、30秒ほど待ってから再接続します。監視コンソールに `Connected -> Idle` と `Sleep prevention disabled`、再接続時に `Idle -> Connected` と `Sleep prevention enabled` が順に出ることを確認します。切断中の要求一覧を確認する場合は、切断前に管理者 PowerShell で以下を開始し、別端末から切断します。
 
    ```powershell

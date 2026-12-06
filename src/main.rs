@@ -1,23 +1,43 @@
 use std::process::ExitCode;
 
+mod cli;
 #[cfg(windows)]
 mod windows;
 
 fn main() -> ExitCode {
-    #[cfg(windows)]
-    {
-        match windows::run() {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(error) => {
-                eprintln!("[ERROR] {error}");
-                ExitCode::FAILURE
-            }
+    let mode = match cli::startup(std::env::args_os().skip(1)) {
+        Ok(mode) => mode,
+        Err(error) => {
+            eprintln!("[ERROR] {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    match mode {
+        cli::Startup::Help => println!("{}", cli::OPTIONS),
+        cli::Startup::Version => println!("{}", cli::VERSION),
+        cli::Startup::Console | cli::Startup::Tray => return run(mode),
+    }
+    ExitCode::SUCCESS
+}
+
+#[cfg(windows)]
+fn run(mode: cli::Startup) -> ExitCode {
+    let result = match mode {
+        cli::Startup::Console => windows::run_console(),
+        cli::Startup::Tray => return windows::run_tray(),
+        _ => unreachable!("startup information was already handled"),
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("[ERROR] {error}");
+            ExitCode::FAILURE
         }
     }
+}
 
-    #[cfg(not(windows))]
-    {
-        eprintln!("[ERROR] ChromeRemoteAwake requires Windows.");
-        ExitCode::FAILURE
-    }
+#[cfg(not(windows))]
+fn run(_: cli::Startup) -> ExitCode {
+    eprintln!("[ERROR] ChromeRemoteAwake requires Windows.");
+    ExitCode::FAILURE
 }

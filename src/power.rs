@@ -30,6 +30,10 @@ impl<B: PowerRequests> SleepPrevention<B> {
         }
     }
 
+    pub fn is_active(&self) -> bool {
+        self.request.is_some()
+    }
+
     pub fn update(&mut self, state: State) -> io::Result<Change> {
         if state == State::Connected {
             if self.request.is_none() {
