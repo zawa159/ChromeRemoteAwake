@@ -1,0 +1,9 @@
+# RemoteAwake の開発ルール
+
+- 回答と作業報告は日本語で行う。親ディレクトリの [共通ルール](../AGENTS.md) があれば併せて確認する。
+- RemoteAwake は Windows 11 向けの Rust コンソールアプリケーション。接続の判定ロジックと Windows API を分け、通常の監視ではイベントのシステムフィールドだけを読む。
+- ホストの状態を確認できない場合は `Unknown` を使う。ログ本文、Cookie、認証情報、接続用PIN、トークン、通信内容は取得・記録しない。
+- 接続監視の試作中は、スリープ設定変更、電源要求登録、Chrome Remote Desktop の設定変更、サービスの停止や再起動を行わない。
+- 変更後に `cargo fmt --check`、`cargo clippy --locked --all-targets -- -D warnings`、`cargo test --locked`、`cargo build --release --locked` を実行し、実機の結果と分けて [TASKS.md](TASKS.md) に記録する。
+- サブPCを主開発環境、メインPCを補助環境とする。開発は `dev`、正式版は `main`。ユーザーが公開を承認した範囲を正式版へ反映する。リモート登録後は着手前に fetch し、作業完了後に `dev` にコミット・通常 push して同期を確認する。
+- `Cargo.lock`、本体、テスト、診断スクリプト、開発文書を追跡する。`target/`、診断ログ、一時ファイル、環境変数の実値と認証情報は除外する。GitHub リポジトリの作成は別途依頼があるまで保留する。

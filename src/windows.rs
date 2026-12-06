@@ -1,0 +1,333 @@
+mod event_log;
+mod host;
+
+use std::io;
+use std::ptr::null;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use remote_awake::state::{HostStatus, State, Tracker, covers_host_start};
+use windows_sys::Win32::Foundation::{
+    CloseHandle, HANDLE, INVALID_HANDLE_VALUE, WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT,
+};
+use windows_sys::Win32::System::Console::{CTRL_BREAK_EVENT, CTRL_C_EVENT, SetConsoleCtrlHandler};
+use windows_sys::Win32::System::Threading::{CreateEventW, SetEvent, WaitForMultipleObjects};
+use windows_sys::core::BOOL;
+
+use event_log::{ApplicationLog, Subscription};
+use host::{Host, ServiceControl, ServiceStatus};
+
+const RETRY_MS: u32 = 5_000;
+const HEALTH_INTERVAL: Duration = Duration::from_secs(5);
+const LOG_CHECK_INTERVAL: Duration = Duration::from_secs(15);
+
+pub fn run() -> io::Result<()> {
+    let stop = ConsoleStop::install()?;
+    println!("[INFO] RemoteAwake started");
+    let result = supervise(&stop.0);
+    println!("[INFO] RemoteAwake stopped");
+    result
+}
+
+fn supervise(stop: &KernelHandle) -> io::Result<()> {
+    let mut tracker = Tracker::default();
+    let mut reporter = Reporter::default();
+    let mut service_control = None;
+
+    while !stop.ready()? {
+        let service = match &service_control {
+            Some(service) => service,
+            None => match ServiceControl::open() {
+                Ok(service) => service_control.insert(service),
+                Err(error) => {
+                    tracker.observe_host(HostStatus::Unavailable);
+                    reporter.state(tracker.state());
+                    reporter.warn("cannot open the local service manager", &error);
+                    wait(&[stop.raw()], RETRY_MS)?;
+                    continue;
+                }
+            },
+        };
+
+        match service.status() {
+            Ok(ServiceStatus::Unavailable) => tracker.observe_host(HostStatus::Unavailable),
+            Ok(ServiceStatus::Stopped) => tracker.observe_host(HostStatus::Stopped),
+            Ok(ServiceStatus::Changing) => tracker.observe_host(HostStatus::Changing),
+            Ok(ServiceStatus::Running(pid)) => match Host::discover(pid) {
+                Ok(host) => {
+                    tracker.observe_host(HostStatus::Running(host.epoch));
+                    match watch_host(stop, service, &host, &mut tracker, &mut reporter) {
+                        Ok(WatchEnd::Stopped) => break,
+                        Ok(WatchEnd::HostChanged) => {
+                            tracker.observe_host(HostStatus::Changing);
+                            reporter.state(tracker.state());
+                            continue;
+                        }
+                        Err(error) => {
+                            tracker.lose_history();
+                            reporter.warn("Application event monitoring interrupted", &error);
+                        }
+                    }
+                }
+                Err(error) => {
+                    tracker.observe_host(HostStatus::Changing);
+                    reporter.warn(
+                        "cannot verify the current Chrome Remote Desktop host",
+                        &error,
+                    );
+                }
+            },
+            Err(error) => {
+                tracker.observe_host(HostStatus::Unavailable);
+                reporter.warn("cannot query chromoting", &error);
+                service_control = None;
+            }
+        }
+
+        reporter.state(tracker.state());
+        wait(&[stop.raw()], RETRY_MS)?;
+    }
+    Ok(())
+}
+
+enum WatchEnd {
+    Stopped,
+    HostChanged,
+}
+
+fn watch_host(
+    stop: &KernelHandle,
+    service: &ServiceControl,
+    host: &Host,
+    tracker: &mut Tracker,
+    reporter: &mut Reporter,
+) -> io::Result<WatchEnd> {
+    let log = ApplicationLog::open()?;
+    let before = log.oldest()?;
+    let subscription = Subscription::open()?;
+    let oldest = log.oldest()?;
+    tracker.begin_history(covers_host_start(before, oldest, host.epoch));
+
+    // A single subscription supplies both retained and new events. Publish only
+    // the final state after replay, then report individual live transitions.
+    drain(stop, &log, &subscription, tracker, None)?;
+    if stop.ready()? {
+        return Ok(WatchEnd::Stopped);
+    }
+    if !same_host(service, host)? {
+        return Ok(WatchEnd::HostChanged);
+    }
+    if log.oldest()? != oldest {
+        return Err(invalid_data(
+            "the retained Application log changed during replay",
+        ));
+    }
+    reporter.last_error = None;
+    reporter.state(tracker.state());
+
+    let handles = [stop.raw(), subscription.signal.raw()];
+    let mut next_health = Instant::now() + HEALTH_INTERVAL;
+    let mut next_log_check = Instant::now() + LOG_CHECK_INTERVAL;
+    loop {
+        let timeout = next_health
+            .min(next_log_check)
+            .saturating_duration_since(Instant::now())
+            .as_millis() as u32
+            + 1;
+        match wait(&handles, timeout)? {
+            Some(0) => return Ok(WatchEnd::Stopped),
+            Some(1) => {
+                if !same_host(service, host)? {
+                    return Ok(WatchEnd::HostChanged);
+                }
+                drain(stop, &log, &subscription, tracker, Some(reporter))?;
+            }
+            None => {}
+            _ => return Err(invalid_data("unexpected monitor wait result")),
+        }
+        if Instant::now() >= next_health {
+            if !same_host(service, host)? {
+                return Ok(WatchEnd::HostChanged);
+            }
+            next_health = Instant::now() + HEALTH_INTERVAL;
+        }
+        if Instant::now() >= next_log_check {
+            if log.oldest()? != oldest {
+                return Err(invalid_data("the retained Application log changed"));
+            }
+            next_log_check = Instant::now() + LOG_CHECK_INTERVAL;
+        }
+    }
+}
+
+fn same_host(service: &ServiceControl, host: &Host) -> io::Result<bool> {
+    Ok(
+        matches!(service.status()?, ServiceStatus::Running(pid) if pid == host.epoch.service_pid)
+            && host.is_alive()?,
+    )
+}
+
+fn drain(
+    stop: &KernelHandle,
+    log: &ApplicationLog,
+    subscription: &Subscription,
+    tracker: &mut Tracker,
+    mut reporter: Option<&mut Reporter>,
+) -> io::Result<()> {
+    subscription.reset_signal()?;
+    while !stop.ready()? {
+        let Some(record) = subscription.next(log)? else {
+            break;
+        };
+        tracker.observe_record(record);
+        if let Some(reporter) = reporter.as_deref_mut() {
+            reporter.state(tracker.state());
+        }
+    }
+    Ok(())
+}
+
+#[derive(Default)]
+struct Reporter {
+    last_state: Option<State>,
+    last_error: Option<String>,
+}
+
+impl Reporter {
+    fn state(&mut self, state: State) {
+        match self.last_state {
+            None => println!("[INFO] State: {state:?}"),
+            Some(previous) if previous != state => {
+                println!("[INFO] State changed: {previous:?} -> {state:?}")
+            }
+            _ => return,
+        }
+        self.last_state = Some(state);
+    }
+
+    fn warn(&mut self, context: &str, error: &io::Error) {
+        let message = format!("{context}: {error}");
+        if self.last_error.as_ref() != Some(&message) {
+            eprintln!("[WARN] {message}");
+            self.last_error = Some(message);
+        }
+    }
+}
+
+pub struct KernelHandle(HANDLE);
+
+impl KernelHandle {
+    fn new(raw: HANDLE) -> io::Result<Self> {
+        if raw.is_null() || raw == INVALID_HANDLE_VALUE {
+            Err(io::Error::last_os_error())
+        } else {
+            Ok(Self(raw))
+        }
+    }
+
+    fn event() -> io::Result<Self> {
+        // SAFETY: create an unnamed, initially unsignaled manual-reset event.
+        Self::new(unsafe { CreateEventW(null(), 1, 0, null()) })
+    }
+
+    fn raw(&self) -> HANDLE {
+        self.0
+    }
+
+    fn ready(&self) -> io::Result<bool> {
+        Ok(wait(&[self.0], 0)?.is_some())
+    }
+}
+
+impl Drop for KernelHandle {
+    fn drop(&mut self) {
+        // SAFETY: the handle is valid and uniquely owned by this value.
+        unsafe { CloseHandle(self.0) };
+    }
+}
+
+fn wait(handles: &[HANDLE], timeout_ms: u32) -> io::Result<Option<usize>> {
+    // SAFETY: all call sites pass one or two live waitable event handles.
+    let result =
+        unsafe { WaitForMultipleObjects(handles.len() as u32, handles.as_ptr(), 0, timeout_ms) };
+    match result {
+        WAIT_TIMEOUT => Ok(None),
+        WAIT_FAILED => Err(io::Error::last_os_error()),
+        index if index < WAIT_OBJECT_0 + handles.len() as u32 => {
+            Ok(Some((index - WAIT_OBJECT_0) as usize))
+        }
+        _ => Err(invalid_data("unexpected Windows wait result")),
+    }
+}
+
+fn check(result: BOOL) -> io::Result<()> {
+    if result == 0 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(())
+    }
+}
+
+fn invalid_data(message: &'static str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, message)
+}
+
+// Guard the callback's borrowed handle so closing it cannot race SetEvent.
+static STOP_EVENT: Mutex<Option<usize>> = Mutex::new(None);
+
+struct ConsoleStop(KernelHandle);
+
+impl ConsoleStop {
+    fn install() -> io::Result<Self> {
+        let event = KernelHandle::event()?;
+        *STOP_EVENT.lock().expect("stop event lock") = Some(event.raw() as usize);
+        // SAFETY: console_control has the Win32 callback ABI and a static lifetime.
+        if let Err(error) = check(unsafe { SetConsoleCtrlHandler(Some(console_control), 1) }) {
+            *STOP_EVENT.lock().expect("stop event lock") = None;
+            return Err(error);
+        }
+        Ok(Self(event))
+    }
+}
+
+impl Drop for ConsoleStop {
+    fn drop(&mut self) {
+        // SAFETY: remove the callback registered by install before releasing its handle.
+        unsafe { SetConsoleCtrlHandler(Some(console_control), 0) };
+        *STOP_EVENT.lock().expect("stop event lock") = None;
+    }
+}
+
+unsafe extern "system" fn console_control(event: u32) -> BOOL {
+    if event != CTRL_C_EVENT && event != CTRL_BREAK_EVENT {
+        return 0;
+    }
+    let Ok(saved) = STOP_EVENT.lock() else {
+        return 0;
+    };
+    match *saved {
+        // SAFETY: the lock keeps the event alive while SetEvent is in progress.
+        Some(handle) => unsafe { SetEvent(handle as HANDLE) },
+        None => 0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn console_stop_signal_takes_precedence_over_log_signal() -> io::Result<()> {
+        let stop = KernelHandle::event()?;
+        let log = KernelHandle::event()?;
+        // SAFETY: both test event handles are valid and stay alive through the wait.
+        check(unsafe { SetEvent(log.raw()) })?;
+        *STOP_EVENT.lock().expect("stop event lock") = Some(stop.raw() as usize);
+        // SAFETY: the test installed a live handle for the callback.
+        let result = unsafe { console_control(CTRL_C_EVENT) };
+        *STOP_EVENT.lock().expect("stop event lock") = None;
+        assert_ne!(result, 0);
+        assert_eq!(wait(&[stop.raw(), log.raw()], 0)?, Some(0));
+        Ok(())
+    }
+}

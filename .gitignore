@@ -1,0 +1,9 @@
+/target/
+/.local/
+/diagnostics/
+*.log
+*.tmp
+*.local
+.env
+.env.*
+!.env.example
