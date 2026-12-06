@@ -1,0 +1,5 @@
+// Lowest icon group ID is the default executable icon.
+101 ICON "icons/connected.ico"
+102 ICON "icons/idle.ico"
+103 ICON "icons/unknown.ico"
+LUCIDE_LICENSE RCDATA "icons/LICENSE.txt"

@@ -25,6 +25,18 @@ Start-Process .\target\release\chrome-remote-awake.exe
 
 ヘルプとバージョン表示では接続監視も電源要求も開始しません。コンソールで確認する場合は PowerShell で `.\target\release\chrome-remote-awake.exe --console` を実行します。どちらの監視モードも起動時と接続状態が変わったときに状態を表示します。
 
+### 通知領域アイコン
+
+| 状態 | アイコン | 色 |
+| --- | --- | --- |
+| 接続中で SYSTEM 要求の登録に成功 | `monitor-check` | 緑 `#16A34A` |
+| 接続待機中 | `monitor` | 灰 `#9CA3AF` |
+| 起動直後・状態不明・異常・SYSTEM 要求の登録失敗 | `monitor-x` | 黄 `#EAB308` |
+
+アイコンは透過付きの16・20・24・32・48・64・256pxを EXE に埋め込んでいます。通知領域ではタスクバーの DPI に合わせたサイズを使い、EXE 自体には緑の `monitor-check` が使われます。実行には EXE 単体で足ります。
+
+素材は [Lucide 公式 SVG（取得時のコミット）](https://github.com/lucide-icons/lucide/tree/2f44fd7ca3943a86f73de4416ab316c8261eb232/icons) を使用し、形状を維持して色と縁取りを加えています。著作権表示と ISC・Feather MIT のライセンス本文は [assets/icons/LICENSE.txt](assets/icons/LICENSE.txt) と EXE リソースに収録しています。
+
 ### ログ画面の対話コマンド
 
 プロンプトの `cra>` は ChromeRemoteAwake の略称です。コマンドはハイフンを付けず、小文字で入力します。

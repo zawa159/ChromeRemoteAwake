@@ -1,5 +1,4 @@
 use std::io;
-use std::mem::size_of;
 use std::ptr::{null, null_mut};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
@@ -13,22 +12,21 @@ use windows_sys::Win32::UI::Controls::{EM_SCROLLCARET, EM_SETLIMITTEXT, EM_SETSE
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, SetFocus, VK_C, VK_CONTROL, VK_DOWN, VK_L, VK_RETURN, VK_TAB, VK_UP,
 };
-use windows_sys::Win32::UI::Shell::{
-    NIF_ICON, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_SETFOCUS, NIM_SETVERSION,
-    NIN_SELECT, NINF_KEY, NOTIFYICON_VERSION_4, NOTIFYICONDATAW, Shell_NotifyIconW,
-};
+use windows_sys::Win32::UI::Shell::{NIN_SELECT, NINF_KEY};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 use windows_sys::core::w;
 
 use crate::cli::VERSION;
 use crate::cli::interactive::{Command, History, PROMPT, Status, Transcript, completions, help};
 
+use super::tray_icon::{IconKind, TrayIcon, application_icon};
 use super::{KernelHandle, Update, check, monitor};
 
 const ICON_MESSAGE: u32 = WM_APP + 1;
 const MONITOR_MESSAGE: u32 = WM_APP + 2;
 const TRAY_ACTION: u32 = WM_APP + 3;
 const RESTORE_ICON: u32 = WM_APP + 4;
+const REFRESH_ICON_SIZE: u32 = WM_APP + 5;
 const NIN_KEYSELECT: u32 = NIN_SELECT | NINF_KEY;
 const LOG_ID: i32 = 1;
 const PROMPT_ID: i32 = 2;
@@ -43,6 +41,7 @@ pub fn run() -> io::Result<()> {
     // Detach the tray instance before it starts monitoring.
     check(unsafe { FreeConsole() })?;
     let window = TrayWindow::new()?;
+    let mut icon = TrayIcon::new(window.hwnd, ICON_MESSAGE)?;
     let stop = KernelHandle::event()?;
     let (sender, receiver) = mpsc::channel();
     let hwnd = window.hwnd as usize;
@@ -64,7 +63,7 @@ pub fn run() -> io::Result<()> {
                 result.map_err(|_| io::Error::other("Monitor thread panicked."))?
             })?;
 
-        let ui_result = window.messages(&receiver);
+        let ui_result = window.messages(&receiver, &mut icon);
         let stop_result = check(unsafe { SetEvent(stop.raw()) });
         let monitor_result = worker
             .join()
@@ -75,7 +74,6 @@ pub fn run() -> io::Result<()> {
 
 struct TrayWindow {
     hwnd: HWND,
-    icon: NOTIFYICONDATAW,
 }
 
 impl TrayWindow {
@@ -93,13 +91,13 @@ impl TrayWindow {
             let class = WNDCLASSW {
                 lpfnWndProc: Some(window_proc),
                 hInstance: instance,
-                hIcon: LoadIconW(null_mut(), IDI_APPLICATION),
+                hIcon: application_icon(instance),
                 hCursor: LoadCursorW(null_mut(), IDC_ARROW),
                 hbrBackground: (COLOR_WINDOW + 1) as _,
                 lpszClassName: w!("ChromeRemoteAwake.Tray"),
                 ..Default::default()
             };
-            if RegisterClassW(&class) == 0 {
+            if class.hIcon.is_null() || RegisterClassW(&class) == 0 {
                 return Err(io::Error::last_os_error());
             }
             let hwnd = CreateWindowExW(
@@ -120,26 +118,7 @@ impl TrayWindow {
                 return Err(io::Error::last_os_error());
             }
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, taskbar_created as isize);
-            let mut window = Self {
-                hwnd,
-                icon: NOTIFYICONDATAW {
-                    cbSize: size_of::<NOTIFYICONDATAW>() as u32,
-                    hWnd: hwnd,
-                    uID: 1,
-                    uFlags: NIF_ICON | NIF_MESSAGE | NIF_TIP | NIF_SHOWTIP,
-                    uCallbackMessage: ICON_MESSAGE,
-                    hIcon: class.hIcon,
-                    ..Default::default()
-                },
-            };
-            for (slot, value) in window
-                .icon
-                .szTip
-                .iter_mut()
-                .zip("ChromeRemoteAwake".encode_utf16())
-            {
-                *slot = value;
-            }
+            let window = Self { hwnd };
             let log = window.control(
                 w!("EDIT"),
                 w!(""),
@@ -159,7 +138,6 @@ impl TrayWindow {
             SendMessageW(log, EM_SETLIMITTEXT, 2_000_000, 0);
             SendMessageW(input, EM_SETLIMITTEXT, INPUT_LIMIT, 0);
             layout(hwnd);
-            window.add_icon()?;
             Ok(window)
         }
     }
@@ -200,22 +178,6 @@ impl TrayWindow {
         }
     }
 
-    fn add_icon(&self) -> io::Result<()> {
-        if unsafe { Shell_NotifyIconW(NIM_ADD, &self.icon) } == 0 {
-            return Err(io::Error::other(
-                "Could not add the notification area icon.",
-            ));
-        }
-        let mut data = self.icon;
-        data.Anonymous.uVersion = NOTIFYICON_VERSION_4;
-        if unsafe { Shell_NotifyIconW(NIM_SETVERSION, &data) } == 0 {
-            return Err(io::Error::other(
-                "Could not set the notification area icon version.",
-            ));
-        }
-        Ok(())
-    }
-
     fn show(&self, input: HWND) {
         unsafe {
             ShowWindow(self.hwnd, SW_RESTORE);
@@ -224,7 +186,13 @@ impl TrayWindow {
         }
     }
 
-    fn menu(&self, anchor: WPARAM, input: HWND, shell: &mut Shell) -> io::Result<()> {
+    fn menu(
+        &self,
+        anchor: WPARAM,
+        input: HWND,
+        shell: &mut Shell,
+        icon: &TrayIcon,
+    ) -> io::Result<()> {
         unsafe {
             let menu = CreatePopupMenu();
             if menu.is_null() {
@@ -258,7 +226,7 @@ impl TrayWindow {
                     null(),
                 ) as u32;
                 PostMessageW(self.hwnd, WM_NULL, 0, 0);
-                Shell_NotifyIconW(NIM_SETFOCUS, &self.icon);
+                icon.return_focus();
                 Ok(choice)
             })();
             DestroyMenu(menu);
@@ -276,13 +244,18 @@ impl TrayWindow {
         Ok(())
     }
 
-    fn messages(&self, receiver: &Receiver<Update>) -> io::Result<()> {
+    fn messages(&self, receiver: &Receiver<Update>, icon: &mut TrayIcon) -> io::Result<()> {
         let mut shell = Shell::default();
         let input = unsafe { GetDlgItem(self.hwnd, INPUT_ID) };
         let mut message = MSG::default();
         loop {
+            let previous_kind = IconKind::from(&shell.status);
             if !shell.drain(self.hwnd, receiver) {
                 return Ok(());
+            }
+            let kind = IconKind::from(&shell.status);
+            if kind != previous_kind {
+                shell.report_icon_result(self.hwnd, icon.update(kind));
             }
             match unsafe { GetMessageW(&mut message, null_mut(), 0, 0) } {
                 -1 => return Err(io::Error::last_os_error()),
@@ -292,15 +265,17 @@ impl TrayWindow {
             if message.message == RESTORE_ICON {
                 // Explorer may recreate the notification area during monitoring.
                 // If it is not ready, keep the log and the exit control reachable.
-                if let Err(error) = self.add_icon() {
+                if let Err(error) = icon.restore(kind) {
                     shell.transcript.log(format!("[WARN] {error}"));
                     shell.render(self.hwnd);
                     self.show(input);
                 }
+            } else if message.message == REFRESH_ICON_SIZE {
+                shell.report_icon_result(self.hwnd, icon.update(kind));
             } else if message.message == TRAY_ACTION {
                 match message.lParam as u16 as u32 {
                     NIN_SELECT | NIN_KEYSELECT => self.show(input),
-                    WM_CONTEXTMENU => self.menu(message.wParam, input, &mut shell)?,
+                    WM_CONTEXTMENU => self.menu(message.wParam, input, &mut shell, icon)?,
                     _ => {}
                 }
             } else if message.message == WM_KEYDOWN {
@@ -327,12 +302,7 @@ impl TrayWindow {
 
 impl Drop for TrayWindow {
     fn drop(&mut self) {
-        unsafe {
-            if !self.icon.hWnd.is_null() {
-                Shell_NotifyIconW(NIM_DELETE, &self.icon);
-            }
-            DestroyWindow(self.hwnd);
-        }
+        unsafe { DestroyWindow(self.hwnd) };
     }
 }
 
@@ -362,6 +332,10 @@ unsafe extern "system" fn window_proc(
             ICON_MESSAGE => {
                 PostMessageW(hwnd, TRAY_ACTION, wparam, lparam);
                 0
+            }
+            WM_SETTINGCHANGE | WM_DISPLAYCHANGE | WM_DPICHANGED => {
+                PostMessageW(hwnd, REFRESH_ICON_SIZE, 0, 0);
+                DefWindowProcW(hwnd, message, wparam, lparam)
             }
             WM_QUERYENDSESSION => 1,
             WM_ENDSESSION if wparam != 0 => {
@@ -427,6 +401,13 @@ impl Shell {
             self.render(hwnd);
         }
         true
+    }
+
+    fn report_icon_result(&mut self, hwnd: HWND, result: io::Result<()>) {
+        if let Err(error) = result {
+            self.transcript.log(format!("[WARN] {error}"));
+            self.render(hwnd);
+        }
     }
 
     fn render(&self, hwnd: HWND) {
@@ -548,10 +529,7 @@ mod tests {
         if hwnd.is_null() {
             return Err(io::Error::last_os_error());
         }
-        let window = TrayWindow {
-            hwnd,
-            icon: NOTIFYICONDATAW::default(),
-        };
+        let window = TrayWindow { hwnd };
         let log = unsafe { window.control(w!("EDIT"), w!(""), LOG_ID, 0, ES_MULTILINE as u32)? };
         let input = unsafe { window.control(w!("EDIT"), w!(""), INPUT_ID, 0, 0)? };
         let mut shell = Shell::default();

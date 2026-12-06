@@ -9,6 +9,7 @@
 | RA-05 | 自動テスト通過・実機確認継続 | 状態遷移、電源制御、Windows の終了と負荷比較 |
 | RA-06 | 名称変更済み・通知確認待ち | ChromeRemoteAwake への名称変更、GitHub の dev 連携、Discord 完了通知の確認 |
 | RA-07 | 自動テスト通過・ユーザー実機確認待ち | タスクトレイ常駐と Linux ライクな CLI |
+| RA-08 | 自動テスト通過・実機遷移確認待ち | Lucide の状態別アイコンと EXE リソース |
 
 ## RA-01 サブPCでの実機結果（2026-12-06）
 
@@ -95,3 +96,10 @@
 - 自動テストは `cargo fmt --check`、`cargo clippy --locked --all-targets -- -D warnings`、`cargo test --locked`、`cargo build --release --locked` が通過。従来の25件と起動・対話操作の追加10件、計35件が成功した。
 - Windows 実機で専用のトレイ試験プロセスを起動し、`Connected` と SYSTEM 要求の表示、補完、履歴、画面クリア、非表示と再表示、`quit` の終了コード 0 を確認した。別の専用コンソールでも Ctrl+C で SYSTEM 要求の解除ログと終了コード 0 を確認した。
 - ユーザーによる実機確認は、通知領域のアイコンと右クリックメニュー、接続・切断中の `status` の変化、常駐中の長時間動作。[CLI の操作手順](README.md#ログ画面の対話コマンド)
+
+## RA-08 Lucide の通知領域アイコン
+
+- 公式の `monitor-check`、`monitor`、`monitor-x` を指定色で透過 ICO 化し、3種類×7サイズを EXE に埋め込んだ。緑は接続中かつ SYSTEM 要求登録成功時だけ表示する。状態に対応するアイコンか DPI の有効サイズが変わったときに更新し、差し替えたハンドルは解放する。
+- `cargo fmt --check`、警告禁止の Clippy、`cargo test --locked`（37件）、`cargo build --release --locked` が通過。状態とアイコンの対応、PE リソースの21枚と ISC・Feather MIT ライセンスを確認した。
+- Windows で release EXE から21枚を展開し、16〜32pxを明暗背景にネイティブ描画して視認性を確認した。100%・125%・150%・200%のサイズ計算は16・20・24・32px。Explorer の既定アイコンは緑の `monitor-check`。EXE 単体で起動し、接続済み状態、SYSTEM 要求、ログ画面と正常終了を確認した。
+- ユーザー実機では接続・切断・異常時の通知領域の色と形の遷移、および Windows の実タスクバーでテーマ・表示倍率を変更したときの表示を確認する。[配色と表示条件](README.md#通知領域アイコン)

@@ -2,6 +2,7 @@ mod event_log;
 mod host;
 mod power;
 mod tray;
+mod tray_icon;
 
 use std::io;
 use std::ptr::null;
