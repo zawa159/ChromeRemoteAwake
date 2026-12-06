@@ -1,52 +1,13 @@
-use std::cell::RefCell;
-use std::io;
+use std::cell::Cell;
 use std::rc::Rc;
 
-use chrome_remote_awake::power::{Change, PowerRequests, SleepPrevention};
+use chrome_remote_awake::power::{Change, SleepPrevention};
 use chrome_remote_awake::state::{EventKind, HostEpoch, HostStatus, Record, State, Tracker};
 
-type Calls = Rc<RefCell<Vec<&'static str>>>;
+#[path = "support/power.rs"]
+mod fake_power;
 
-struct Request(Calls);
-
-impl Drop for Request {
-    fn drop(&mut self) {
-        self.0.borrow_mut().push("close");
-    }
-}
-
-#[derive(Default)]
-struct Backend {
-    calls: Calls,
-    fail_create: bool,
-    fail_set: bool,
-    fail_clear: bool,
-}
-
-impl PowerRequests for Backend {
-    type Request = Request;
-
-    fn acquire_system_request(&mut self) -> io::Result<Request> {
-        self.calls.borrow_mut().push("create");
-        if self.fail_create {
-            return Err(io::Error::other("create failed"));
-        }
-        let request = Request(self.calls.clone());
-        self.calls.borrow_mut().push("set");
-        if self.fail_set {
-            return Err(io::Error::other("set failed"));
-        }
-        Ok(request)
-    }
-
-    fn release_system_request(&mut self, _request: Request) -> io::Result<()> {
-        self.calls.borrow_mut().push("clear");
-        if self.fail_clear {
-            return Err(io::Error::other("clear failed"));
-        }
-        Ok(())
-    }
-}
+use fake_power::{Backend, Calls};
 
 fn controller(backend: Backend) -> (SleepPrevention<Backend>, Calls) {
     let calls = backend.calls.clone();
@@ -174,7 +135,7 @@ fn a_create_failure_is_propagated_without_a_request_to_release() {
 #[test]
 fn a_set_failure_closes_the_unregistered_handle() {
     let (mut power, calls) = controller(Backend {
-        fail_set: true,
+        fail_set: Rc::new(Cell::new(true)),
         ..Backend::default()
     });
     assert!(power.update(State::Connected).is_err());
@@ -206,4 +167,26 @@ fn explicit_shutdown_clears_and_dropping_the_controller_also_closes() {
     power.update(State::Connected).unwrap();
     drop(power);
     assert_eq!(&*calls.borrow(), &["create", "set", "close"]);
+}
+
+#[test]
+fn registration_recovers_on_a_new_connection_after_failure() {
+    let failing = Rc::new(Cell::new(true));
+    let (mut power, calls) = controller(Backend {
+        fail_set: failing.clone(),
+        ..Backend::default()
+    });
+    assert!(power.update(State::Connected).is_err());
+    assert!(!power.is_active());
+    assert_eq!(power.update(State::Unknown).unwrap(), Change::Unchanged);
+    failing.set(false);
+    assert_eq!(power.update(State::Connected).unwrap(), Change::Enabled);
+    assert!(power.is_active());
+    assert_eq!(power.update(State::Unknown).unwrap(), Change::Disabled);
+    assert!(!power.is_active());
+    assert_eq!(power.update(State::Unknown).unwrap(), Change::Unchanged);
+    assert_eq!(
+        &*calls.borrow(),
+        &["create", "set", "close", "create", "set", "clear", "close"]
+    );
 }

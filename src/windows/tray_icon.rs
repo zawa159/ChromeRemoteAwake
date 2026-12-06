@@ -121,6 +121,11 @@ impl TrayIcon {
         Ok(())
     }
 
+    #[cfg(test)]
+    pub(super) fn test_snapshot(&self) -> (NOTIFYICONDATAW, (i32, i32)) {
+        (self.data, self.image.size)
+    }
+
     pub(super) fn return_focus(&self) {
         // SAFETY: the icon is identified by the window and ID in data.
         unsafe { Shell_NotifyIconW(NIM_SETFOCUS, &self.data) };
