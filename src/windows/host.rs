@@ -2,7 +2,7 @@ use std::io;
 use std::mem::size_of;
 use std::ptr::null;
 
-use remote_awake::state::HostEpoch;
+use chrome_remote_awake::state::HostEpoch;
 use windows_sys::Win32::Foundation::{
     ERROR_NO_MORE_FILES, ERROR_SERVICE_DOES_NOT_EXIST, FILETIME, STILL_ACTIVE,
 };

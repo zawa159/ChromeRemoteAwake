@@ -1,4 +1,4 @@
-use remote_awake::state::{
+use chrome_remote_awake::state::{
     EventKind::{Authenticated, Disconnected},
     HostEpoch, HostStatus, LogBoundary, Record, State, Tracker, covers_host_start,
 };
@@ -16,7 +16,7 @@ fn watching(covered: bool) -> Tracker {
     tracker
 }
 
-fn event(id: u64, kind: remote_awake::state::EventKind) -> Record {
+fn event(id: u64, kind: chrome_remote_awake::state::EventKind) -> Record {
     Record {
         id,
         created_at: HOST.started_at + id,

@@ -2,7 +2,7 @@ use std::io;
 use std::mem::size_of;
 use std::ptr::null;
 
-use remote_awake::state::{EventKind, LogBoundary, Record};
+use chrome_remote_awake::state::{EventKind, LogBoundary, Record};
 use windows_sys::Win32::Foundation::{ERROR_NO_MORE_ITEMS, ERROR_TIMEOUT};
 use windows_sys::Win32::System::EventLog::{
     EVT_HANDLE, EVT_VARIANT, EvtClose, EvtCreateRenderContext, EvtNext, EvtQuery,

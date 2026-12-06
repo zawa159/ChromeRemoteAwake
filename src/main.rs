@@ -17,7 +17,7 @@ fn main() -> ExitCode {
 
     #[cfg(not(windows))]
     {
-        eprintln!("[ERROR] RemoteAwake requires Windows.");
+        eprintln!("[ERROR] ChromeRemoteAwake requires Windows.");
         ExitCode::FAILURE
     }
 }

@@ -7,8 +7,8 @@ use std::ptr::null;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use remote_awake::power::{Change, SleepPrevention};
-use remote_awake::state::{HostStatus, State, Tracker, covers_host_start};
+use chrome_remote_awake::power::{Change, SleepPrevention};
+use chrome_remote_awake::state::{HostStatus, State, Tracker, covers_host_start};
 use windows_sys::Win32::Foundation::{
     CloseHandle, HANDLE, INVALID_HANDLE_VALUE, WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
@@ -26,7 +26,7 @@ const LOG_CHECK_INTERVAL: Duration = Duration::from_secs(15);
 
 pub fn run() -> io::Result<()> {
     let stop = ConsoleStop::install()?;
-    println!("[INFO] RemoteAwake started");
+    println!("[INFO] ChromeRemoteAwake started");
     let mut reporter = Reporter {
         last_state: None,
         last_error: None,
@@ -37,7 +37,7 @@ pub fn run() -> io::Result<()> {
     if let (Err(_), Err(error)) = (&result, &shutdown) {
         eprintln!("[ERROR] {error}");
     }
-    println!("[INFO] RemoteAwake stopped");
+    println!("[INFO] ChromeRemoteAwake stopped");
     result.and(shutdown)
 }
 

@@ -2,8 +2,8 @@ use std::cell::RefCell;
 use std::io;
 use std::rc::Rc;
 
-use remote_awake::power::{Change, PowerRequests, SleepPrevention};
-use remote_awake::state::{EventKind, HostEpoch, HostStatus, Record, State, Tracker};
+use chrome_remote_awake::power::{Change, PowerRequests, SleepPrevention};
+use chrome_remote_awake::state::{EventKind, HostEpoch, HostStatus, Record, State, Tracker};
 
 type Calls = Rc<RefCell<Vec<&'static str>>>;
 

@@ -1,4 +1,4 @@
-function Invoke-RemoteAwakeDiagnostic {
+function Invoke-ChromeRemoteAwakeDiagnostic {
     [CmdletBinding()]
     param(
         [ValidateRange(1, 1800)]

@@ -1,6 +1,6 @@
 use std::io;
 
-use remote_awake::power::PowerRequests;
+use chrome_remote_awake::power::PowerRequests;
 use windows_sys::Win32::System::Power::{
     PowerClearRequest, PowerCreateRequest, PowerRequestSystemRequired, PowerSetRequest,
 };
@@ -22,8 +22,10 @@ impl PowerRequests for WindowsPowerRequests {
             Version: 0,
             Flags: POWER_REQUEST_CONTEXT_SIMPLE_STRING,
             Reason: REASON_CONTEXT_0 {
-                SimpleReasonString: w!("RemoteAwake: Chrome Remote Desktop connection active")
-                    .cast_mut(),
+                SimpleReasonString: w!(
+                    "ChromeRemoteAwake: Chrome Remote Desktop connection active"
+                )
+                .cast_mut(),
             },
         };
         // SAFETY: the structure and static UTF-16 reason are valid for the call.

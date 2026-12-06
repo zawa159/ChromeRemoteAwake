@@ -24,7 +24,7 @@ foreach ($line in $lines) {
     if ($line -match '^\s*(DISPLAY|SYSTEM|AWAYMODE|EXECUTION|PERFBOOST|ACTIVELOCKSCREEN):\s*$') {
         $section = $Matches[1].ToUpperInvariant()
         $sections[$section] = $true
-    } elseif ($line -match '^\s*\[[^\]]+\].*[\\/]remote-awake\.exe\s*$') {
+    } elseif ($line -match '^\s*\[[^\]]+\].*[\\/]chrome-remote-awake\.exe\s*$') {
         if ($section -eq 'SYSTEM') { $system++ } else { $other++ }
         Write-Output "$section $($line.Trim())"
     }
@@ -33,7 +33,7 @@ foreach ($line in $lines) {
 if (!$sections.ContainsKey('SYSTEM') -or !$sections.ContainsKey('DISPLAY')) {
     throw 'powercfg output did not contain the required SYSTEM and DISPLAY sections.'
 }
-Write-Output "RemoteAwake SYSTEM=$system Other=$other"
+Write-Output "ChromeRemoteAwake SYSTEM=$system Other=$other"
 if ($other -ne 0 -or ($Expected -eq 'Present' -and $system -ne 1) -or ($Expected -eq 'Absent' -and $system -ne 0)) {
-    throw "RemoteAwake power requests did not match $Expected."
+    throw "ChromeRemoteAwake power requests did not match $Expected."
 }

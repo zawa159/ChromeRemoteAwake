@@ -1,4 +1,4 @@
-# RemoteAwake の開発タスク
+# ChromeRemoteAwake の開発タスク
 
 | ID | 状態 | 内容 |
 | --- | --- | --- |
@@ -7,6 +7,7 @@
 | RA-03 | 接続中の起動と実機遷移を確認済み | 起動時の履歴再生、状態変化、Ctrl+C、判定の回帰試験 |
 | RA-04 | 0.2.0 に実装 | SYSTEM 要求の取得・解除と異常時の処理。電源要求一覧を使う再確認が残る |
 | RA-05 | 自動テスト通過・実機確認継続 | 状態遷移、電源制御、Windows の終了と負荷比較 |
+| RA-06 | 名称変更済み・通知確認待ち | ChromeRemoteAwake への名称変更、GitHub の dev 連携、Discord 完了通知の確認 |
 
 ## RA-01 サブPCでの実機結果（2026-12-06）
 
@@ -78,4 +79,11 @@
 
 ### Git
 
-`dev` でローカル履歴を管理する。正式版ブランチの `main` と GitHub リポジトリは公開準備時に扱う。元の診断スクリプトのコピーを `tools/` に保管し、調査ログとビルドの成果物は Git 管理から除外する。
+`dev` でローカル履歴を管理する。正式版ブランチの `main` はユーザーの実機確認と承認後に扱う。元の診断スクリプトのコピーを `tools/` に保管し、調査ログとビルドの成果物は Git 管理から除外する。
+
+## RA-06 名称変更と GitHub 連携（2026-12-06）
+
+- `ChromeRemoteAwake` に改名し、Cargo パッケージと実行ファイルを `chrome-remote-awake`、`chrome-remote-awake.exe` に変更。版は 0.2.0。既存履歴を含む開発ブランチの連携先は [origin/dev](https://github.com/zawa159/ChromeRemoteAwake/tree/dev)。
+- 改名前後で `cargo fmt --check`、`cargo clippy`、`cargo clippy --locked --all-targets -- -D warnings`、`cargo test --locked`、`cargo build --release --locked` が通過。各25件が成功し、新名称の release 実行ファイルを生成。診断スクリプトの構文と新旧実行ファイル名を含む模擬電源要求3件を確認した。
+- 接続済みの実機で新旧の実行ファイルの初期 `Connected`、SYSTEM 登録・解除ログ、Ctrl+C 終了コード 0 を照合した。`powercfg /requests` の実機照合は権限不足のため未実施。接続・切断と長時間稼働の追加確認は RA-04・RA-05 に記載。
+- 新規 Codex CLI セッションが改名後のディレクトリで完了したことを確認。Discord の自動送信記録は確認できず、VS Code で新規セッションを開始して完了通知を受信できるかは確認待ち。Hook と Webhook の設定は現行のまま。
