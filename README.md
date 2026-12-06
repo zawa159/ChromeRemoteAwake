@@ -1,6 +1,6 @@
 # ChromeRemoteAwake
 
-Chrome Remote Desktop の認証済み接続を Windows 11 上で監視する Rust アプリケーションです。開発版 1.0.1-dev.1 は `Connected` の間だけ、PC 本体の自動スリープを抑止します。
+Chrome Remote Desktop の認証済み接続を Windows 11 上で監視する Rust アプリケーションです。開発版 1.0.1-dev.2 は `Connected` の間だけ、PC 本体の自動スリープを抑止します。
 
 ## 準備と起動
 
@@ -25,7 +25,7 @@ Start-Process .\target\release\chrome-remote-awake.exe
 
 ヘルプとバージョン表示では接続監視も電源要求も開始しません。コンソールで確認する場合は PowerShell で `.\target\release\chrome-remote-awake.exe --console` を実行します。どちらの監視モードも起動時と接続状態が変わったときに状態を表示します。同じ Windows セッションでは両モードを合わせて1つだけ監視を起動できます。
 
-診断ログには、生成時点の Windows ローカル日時を秒単位で表示します。ログ画面とコンソールは共通の書式です。
+診断ログには、生成時点の Windows ローカル日時を秒単位で表示します。ログ画面とコンソールは共通の書式です。コンソールの `--help` と `--version` にも、出力の各行に日時が付きます。
 
 ```text
 [2026-12-06 17:00:00] [INFO] ChromeRemoteAwake started
@@ -45,7 +45,7 @@ Start-Process .\target\release\chrome-remote-awake.exe
 
 ### ログ画面の対話コマンド
 
-プロンプトの `cra>` は ChromeRemoteAwake の略称です。コマンドはハイフンを付けず、小文字で入力します。
+プロンプトの `cra>` は ChromeRemoteAwake の略称です。コマンドはハイフンを付けず、小文字で入力します。実行したコマンドと応答の各行には、実行時のローカル日時が付きます。複数の Tab 補完候補を表示する行にも日時が付きます。
 
 | コマンド | 動作 |
 | --- | --- |

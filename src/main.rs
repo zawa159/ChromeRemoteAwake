@@ -16,8 +16,8 @@ fn main() -> ExitCode {
         }
     };
     match mode {
-        cli::Startup::Help => println!("{}", cli::OPTIONS),
-        cli::Startup::Version => println!("{}", cli::VERSION),
+        cli::Startup::Help => print_response(cli::OPTIONS),
+        cli::Startup::Version => print_response(cli::VERSION),
         cli::Startup::Console | cli::Startup::Tray => return run(mode),
     }
     ExitCode::SUCCESS
@@ -50,6 +50,16 @@ fn run(mode: cli::Startup) -> ExitCode {
 fn run(_: cli::Startup) -> ExitCode {
     report_error("ChromeRemoteAwake requires Windows.");
     ExitCode::FAILURE
+}
+
+fn print_response(response: &str) {
+    #[cfg(windows)]
+    println!(
+        "{}",
+        diagnostics::LocalTimestamp::now().prefix_lines(response, "\n")
+    );
+    #[cfg(not(windows))]
+    println!("{response}");
 }
 
 fn report_error(error: impl Display) {

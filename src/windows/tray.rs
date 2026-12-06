@@ -18,7 +18,7 @@ use windows_sys::core::w;
 
 use crate::cli::VERSION;
 use crate::cli::interactive::{Command, History, PROMPT, Status, Transcript, completions, help};
-use crate::diagnostics::{Diagnostic, Level};
+use crate::diagnostics::{Diagnostic, Level, LocalTimestamp};
 
 use super::tray_icon::{IconKind, TrayIcon, application_icon};
 use super::{KernelHandle, Update, check, monitor};
@@ -448,7 +448,9 @@ impl Shell {
                     [name] => set_input(input, name),
                     [] => {}
                     _ => {
-                        self.transcript.display(matches.join("  "));
+                        let time = LocalTimestamp::now();
+                        self.transcript
+                            .display(format!("[{time}] {}", matches.join("  ")));
                         self.render(hwnd);
                     }
                 }
@@ -466,18 +468,28 @@ impl Shell {
         if command == Ok(None) {
             return KeyResult::Handled;
         }
-        self.transcript.display(format!("{PROMPT} {}", line.trim()));
-        match command {
-            Ok(Some(Command::Help)) => self.transcript.display(help()),
-            Ok(Some(Command::Status)) => self.transcript.display(self.status.display()),
-            Ok(Some(Command::Version)) => self.transcript.display(VERSION.into()),
-            Ok(Some(Command::Clear)) => self.transcript.clear_display(),
+        let time = LocalTimestamp::now();
+        self.transcript
+            .display(format!("[{time}] {PROMPT} {}", line.trim()));
+        let response = match command {
+            Ok(Some(Command::Help)) => Some(help()),
+            Ok(Some(Command::Status)) => Some(self.status.display()),
+            Ok(Some(Command::Version)) => Some(VERSION.into()),
+            Ok(Some(Command::Clear)) => {
+                self.transcript.clear_display();
+                None
+            }
             Ok(Some(Command::Hide)) => {
                 unsafe { ShowWindow(hwnd, SW_HIDE) };
+                None
             }
             Ok(Some(Command::Exit)) => return KeyResult::Exit,
-            Err(message) => self.transcript.display(message.into()),
+            Err(message) => Some(message.into()),
             Ok(None) => unreachable!("empty input was handled earlier"),
+        };
+        if let Some(response) = response {
+            self.transcript
+                .display(time.prefix_lines(&response, "\r\n"));
         }
         self.render(hwnd);
         KeyResult::Handled

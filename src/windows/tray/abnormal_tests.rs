@@ -63,10 +63,45 @@ fn simulated_abnormal_states_render_and_exit_cleanly() -> io::Result<()> {
     shell.render(window.hwnd);
     assert_eq!(read_window(log), rendered);
 
+    set_input(input, "h");
+    assert!(matches!(
+        shell.key(window.hwnd, input, VK_TAB, false),
+        KeyResult::Handled
+    ));
+    assert_timestamped_output(&read_window(log), &["help  hide"]);
+    for (command, response) in [
+        ("help", help()),
+        ("version", VERSION.to_string()),
+        (
+            "bad",
+            "Unknown command. Type help for the command list.".into(),
+        ),
+    ] {
+        set_input(input, command);
+        assert!(matches!(
+            shell.key(window.hwnd, input, VK_RETURN, false),
+            KeyResult::Handled
+        ));
+        let prompt = format!("{PROMPT} {command}");
+        let expected: Vec<_> = std::iter::once(prompt.as_str())
+            .chain(response.lines())
+            .collect();
+        assert_timestamped_output(&read_window(log), &expected);
+    }
+    set_input(input, "clear");
+    assert!(matches!(
+        shell.key(window.hwnd, input, VK_RETURN, false),
+        KeyResult::Handled
+    ));
+    assert!(read_window(log).is_empty());
+    shell.transcript.show_diagnostics();
+    shell.render(window.hwnd);
+    assert_eq!(read_window(log), rendered);
+
     let mut verify = |icon: &mut TrayIcon,
                       state,
                       system_request,
-                      output,
+                      output: &str,
                       color|
      -> io::Result<()> {
         send.send(Update::Status(Status {
@@ -87,10 +122,10 @@ fn simulated_abnormal_states_render_and_exit_cleanly() -> io::Result<()> {
             shell.key(window.hwnd, input, VK_RETURN, false),
             KeyResult::Handled
         ));
-        assert!(
-            read_window(log).ends_with(output),
-            "unexpected status display"
-        );
+        let expected: Vec<_> = std::iter::once("cra> status")
+            .chain(output.lines())
+            .collect();
+        assert_timestamped_output(&read_window(log), &expected);
 
         let identifier = NOTIFYICONIDENTIFIER {
             cbSize: size_of::<NOTIFYICONIDENTIFIER>() as u32,
@@ -224,6 +259,17 @@ fn quit_window(
         "quit was handled by the window loop"
     );
     Ok(())
+}
+
+fn assert_timestamped_output(text: &str, expected: &[&str]) {
+    let lines: Vec<_> = text.lines().collect();
+    let lines = &lines[lines.len() - expected.len()..];
+    let (time, _) = lines[0].split_once("] ").expect("timestamped command");
+    assert_eq!(time.len(), 20);
+    assert!(time.starts_with('['));
+    for (line, expected) in lines.iter().zip(expected) {
+        assert_eq!(line.split_once("] "), Some((time, *expected)));
+    }
 }
 
 fn read_window(hwnd: HWND) -> String {
