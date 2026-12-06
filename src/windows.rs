@@ -1,11 +1,13 @@
 mod event_log;
 mod host;
+mod power;
 
 use std::io;
 use std::ptr::null;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use remote_awake::power::{Change, SleepPrevention};
 use remote_awake::state::{HostStatus, State, Tracker, covers_host_start};
 use windows_sys::Win32::Foundation::{
     CloseHandle, HANDLE, INVALID_HANDLE_VALUE, WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT,
@@ -16,6 +18,7 @@ use windows_sys::core::BOOL;
 
 use event_log::{ApplicationLog, Subscription};
 use host::{Host, ServiceControl, ServiceStatus};
+use power::WindowsPowerRequests;
 
 const RETRY_MS: u32 = 5_000;
 const HEALTH_INTERVAL: Duration = Duration::from_secs(5);
@@ -24,14 +27,22 @@ const LOG_CHECK_INTERVAL: Duration = Duration::from_secs(15);
 pub fn run() -> io::Result<()> {
     let stop = ConsoleStop::install()?;
     println!("[INFO] RemoteAwake started");
-    let result = supervise(&stop.0);
+    let mut reporter = Reporter {
+        last_state: None,
+        last_error: None,
+        power: SleepPrevention::new(WindowsPowerRequests),
+    };
+    let result = supervise(&stop.0, &mut reporter);
+    let shutdown = reporter.update_power(State::Unknown);
+    if let (Err(_), Err(error)) = (&result, &shutdown) {
+        eprintln!("[ERROR] {error}");
+    }
     println!("[INFO] RemoteAwake stopped");
-    result
+    result.and(shutdown)
 }
 
-fn supervise(stop: &KernelHandle) -> io::Result<()> {
+fn supervise(stop: &KernelHandle, reporter: &mut Reporter) -> io::Result<()> {
     let mut tracker = Tracker::default();
-    let mut reporter = Reporter::default();
     let mut service_control = None;
 
     while !stop.ready()? {
@@ -41,7 +52,7 @@ fn supervise(stop: &KernelHandle) -> io::Result<()> {
                 Ok(service) => service_control.insert(service),
                 Err(error) => {
                     tracker.observe_host(HostStatus::Unavailable);
-                    reporter.state(tracker.state());
+                    reporter.state(tracker.state())?;
                     reporter.warn("cannot open the local service manager", &error);
                     wait(&[stop.raw()], RETRY_MS)?;
                     continue;
@@ -56,15 +67,17 @@ fn supervise(stop: &KernelHandle) -> io::Result<()> {
             Ok(ServiceStatus::Running(pid)) => match Host::discover(pid) {
                 Ok(host) => {
                     tracker.observe_host(HostStatus::Running(host.epoch));
-                    match watch_host(stop, service, &host, &mut tracker, &mut reporter) {
+                    match watch_host(stop, service, &host, &mut tracker, reporter) {
                         Ok(WatchEnd::Stopped) => break,
                         Ok(WatchEnd::HostChanged) => {
                             tracker.observe_host(HostStatus::Changing);
-                            reporter.state(tracker.state());
+                            reporter.state(tracker.state())?;
                             continue;
                         }
-                        Err(error) => {
+                        Err(WatchError::Power(error)) => return Err(error),
+                        Err(WatchError::Monitoring(error)) => {
                             tracker.lose_history();
+                            reporter.state(tracker.state())?;
                             reporter.warn("Application event monitoring interrupted", &error);
                         }
                     }
@@ -84,7 +97,7 @@ fn supervise(stop: &KernelHandle) -> io::Result<()> {
             }
         }
 
-        reporter.state(tracker.state());
+        reporter.state(tracker.state())?;
         wait(&[stop.raw()], RETRY_MS)?;
     }
     Ok(())
@@ -95,13 +108,24 @@ enum WatchEnd {
     HostChanged,
 }
 
+enum WatchError {
+    Monitoring(io::Error),
+    Power(io::Error),
+}
+
+impl From<io::Error> for WatchError {
+    fn from(error: io::Error) -> Self {
+        Self::Monitoring(error)
+    }
+}
+
 fn watch_host(
     stop: &KernelHandle,
     service: &ServiceControl,
     host: &Host,
     tracker: &mut Tracker,
     reporter: &mut Reporter,
-) -> io::Result<WatchEnd> {
+) -> Result<WatchEnd, WatchError> {
     let log = ApplicationLog::open()?;
     let before = log.oldest()?;
     let subscription = Subscription::open()?;
@@ -118,12 +142,10 @@ fn watch_host(
         return Ok(WatchEnd::HostChanged);
     }
     if log.oldest()? != oldest {
-        return Err(invalid_data(
-            "the retained Application log changed during replay",
-        ));
+        return Err(invalid_data("the retained Application log changed during replay").into());
     }
     reporter.last_error = None;
-    reporter.state(tracker.state());
+    reporter.state(tracker.state()).map_err(WatchError::Power)?;
 
     let handles = [stop.raw(), subscription.signal.raw()];
     let mut next_health = Instant::now() + HEALTH_INTERVAL;
@@ -143,7 +165,7 @@ fn watch_host(
                 drain(stop, &log, &subscription, tracker, Some(reporter))?;
             }
             None => {}
-            _ => return Err(invalid_data("unexpected monitor wait result")),
+            _ => return Err(invalid_data("unexpected monitor wait result").into()),
         }
         if Instant::now() >= next_health {
             if !same_host(service, host)? {
@@ -153,7 +175,7 @@ fn watch_host(
         }
         if Instant::now() >= next_log_check {
             if log.oldest()? != oldest {
-                return Err(invalid_data("the retained Application log changed"));
+                return Err(invalid_data("the retained Application log changed").into());
             }
             next_log_check = Instant::now() + LOG_CHECK_INTERVAL;
         }
@@ -173,7 +195,7 @@ fn drain(
     subscription: &Subscription,
     tracker: &mut Tracker,
     mut reporter: Option<&mut Reporter>,
-) -> io::Result<()> {
+) -> Result<(), WatchError> {
     subscription.reset_signal()?;
     while !stop.ready()? {
         let Some(record) = subscription.next(log)? else {
@@ -181,28 +203,46 @@ fn drain(
         };
         tracker.observe_record(record);
         if let Some(reporter) = reporter.as_deref_mut() {
-            reporter.state(tracker.state());
+            reporter.state(tracker.state()).map_err(WatchError::Power)?;
         }
     }
     Ok(())
 }
 
-#[derive(Default)]
 struct Reporter {
     last_state: Option<State>,
     last_error: Option<String>,
+    power: SleepPrevention<WindowsPowerRequests>,
 }
 
 impl Reporter {
-    fn state(&mut self, state: State) {
+    fn state(&mut self, state: State) -> io::Result<()> {
         match self.last_state {
             None => println!("[INFO] State: {state:?}"),
             Some(previous) if previous != state => {
                 println!("[INFO] State changed: {previous:?} -> {state:?}")
             }
-            _ => return,
+            _ => return Ok(()),
         }
         self.last_state = Some(state);
+        self.update_power(state)
+    }
+
+    fn update_power(&mut self, state: State) -> io::Result<()> {
+        match self.power.update(state) {
+            Ok(Change::Unchanged) => {}
+            Ok(Change::Enabled) => println!("[INFO] Sleep prevention enabled"),
+            Ok(Change::Disabled) => println!("[INFO] Sleep prevention disabled"),
+            Err(error) if state == State::Connected => {
+                eprintln!("[ERROR] Sleep prevention could not be enabled: {error}");
+            }
+            Err(error) => {
+                return Err(io::Error::other(format!(
+                    "Sleep prevention could not be disabled cleanly: {error}"
+                )));
+            }
+        }
+        Ok(())
     }
 
     fn warn(&mut self, context: &str, error: &io::Error) {
@@ -232,6 +272,13 @@ impl KernelHandle {
 
     fn raw(&self) -> HANDLE {
         self.0
+    }
+
+    fn close(self) -> io::Result<()> {
+        // SAFETY: this handle is owned by self. A failed close leaves Drop as a fallback.
+        check(unsafe { CloseHandle(self.0) })?;
+        std::mem::forget(self);
+        Ok(())
     }
 
     fn ready(&self) -> io::Result<bool> {
