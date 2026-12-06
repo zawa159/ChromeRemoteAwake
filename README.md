@@ -1,6 +1,6 @@
 # ChromeRemoteAwake
 
-Chrome Remote Desktop の認証済み接続を Windows 11 上で監視する Rust アプリケーションです。開発版 1.0.1-dev.2 は `Connected` の間だけ、PC 本体の自動スリープを抑止します。
+Chrome Remote Desktop の認証済み接続を Windows 11 上で監視する Rust アプリケーションです。バージョン 1.0.1 は `Connected` の間だけ、PC 本体の自動スリープを抑止します。
 
 ## 準備と起動
 

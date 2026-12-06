@@ -1,4 +1,4 @@
-ChromeRemoteAwake 1.0.0 — Third-party licenses
+ChromeRemoteAwake 1.0.1 — Third-party licenses
 
 This notice covers third-party components included in the Windows x64 executable.
 Cargo.lock also records build dependencies. embed-resource and its build-only
