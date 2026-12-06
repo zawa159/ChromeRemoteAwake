@@ -10,7 +10,7 @@
 | RA-06 | 名称変更済み・通知確認待ち | ChromeRemoteAwake への名称変更、GitHub の dev 連携、Discord 完了通知の確認 |
 | RA-07 | タスクトレイと CLI を確認済み・長時間試験継続 | タスクトレイ常駐と Linux ライクな CLI |
 | RA-08 | ユーザー正常系・異常模擬を確認済み | Lucide の状態別アイコンと EXE リソース |
-| RA-09 | 1.0.0 正式版承認済み・残項目の実機確認継続 | 初回正式版、二重起動防止、配布文書と第三者通知 |
+| RA-09 | 1.0.0 正式版公開済み・残項目の実機確認継続 | 初回正式版、二重起動防止、配布文書と第三者通知 |
 
 ## RA-01 サブPCでの実機結果（2026-12-06）
 
@@ -143,5 +143,6 @@ Windows の画面の自動消灯と自動スリープを、どちらも1分に�
 ### 配布と継続確認
 
 - [main の正式版コミット c10fb4f](https://github.com/zawa159/ChromeRemoteAwake/commit/c10fb4f08a851ee66a2a72ef96ade0a716dab813) の配布ファイルは exe、利用者向け README、第三者ライセンスの3点。exe は330,240バイト。SHA-256 は `2997d8de21fa6cd6e4e26219d5f221136394cf163658aadf67f92ebe7ad8d66c`。
+- 1.0.0 を開発側に記録した `dev` コミットは `0786382`。`dev` と `main` を GitHub に通常 push し、リモートの既定ブランチが `main` を指すことを確認した。
 - [第三者ライセンス](THIRD_PARTY_LICENSES.txt) に Lucide ISC・Feather MIT、`windows-sys` と `windows-link` の MIT・Apache-2.0、Rust 標準ライブラリとその依存の著作権表示を収録した。`embed-resource` とそのビルド用依存は exe にリンクされない。本体のライセンスは選定待ち。
 - 切断後の実際の自動スリープ、未接続からの起動、長時間常駐、`powercfg /requests` による登録中・切断後・正常終了後・強制終了後の一覧照合は継続確認。この環境で `powercfg /requests` の照合には管理者権限が必要だった。実タスクバーでのテーマ・倍率変更など RA-08 の残項目も継続する。
